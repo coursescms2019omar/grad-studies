@@ -61,7 +61,7 @@ function _studentRecords(db, id) {
 
 // What a save sends back so the browser copy stays equal to the sheet.
 function freshFor(db, action, a, result) {
-  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1 };
+  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, setTemplateTags: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1 };
   if (bulk[action]) return { snapshot: { data: _pick(db, DATA_SHEETS), config: _pick(db, CONFIG_SHEETS) } };
   var ids = [];
   var add = function (id) { if (id && ids.indexOf(id) < 0 && db.students.some(function (s) { return s.id === id; })) ids.push(id); };
@@ -116,6 +116,15 @@ function createActions() {
     },
     listStudents: function (db, a, ctx) { return db.students.map(function (s) { return studentRow(db, s, ctx.today); }); },
     startup: function (db, a, ctx) { return { boot: this.bootstrap(db, a, ctx), rows: this.listStudents(db, a, ctx) }; },
+    // The field names found in several templates at once (read in the browser from files it already keeps).
+    setTemplateTags: function (db, a) {
+      var n = 0;
+      (a.items || []).forEach(function (it) {
+        var t = db.letter_types.filter(function (x) { return x.name === it.name; })[0];
+        if (t) { t.template_tags = [].concat(it.tags || []).join('، '); n++; }
+      });
+      return { saved: n };
+    },
     snapshot: function (db) { return { data: _pick(db, DATA_SHEETS), config: _pick(db, CONFIG_SHEETS) }; },
     courseSheet: function (db, a, ctx) {
       return db.students.filter(function (s) { return s.status === 'مرحلة الكورسات' || s.status === 'عائد بالاستمرارية'; }).map(function (s) {

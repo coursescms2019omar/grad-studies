@@ -18,6 +18,7 @@ var App = { boot: null, user: null, rows: null, db: null };
     try { var snap = await App.starting; } finally { App.starting = null; }
     if (background && (App.saves || 0) !== saves) return; // a save landed meanwhile; its rows are newer than this copy
     App.db = localDbFromSnapshot(snap); App.dbAt = Date.now(); App.rows = null; App.boot = App.computeBoot();
+    Templates.sync();
   };
   App.refreshData = async function (redraw) {
     if (!App.db || App.refreshing) return;

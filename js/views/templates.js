@@ -50,7 +50,21 @@ Views.templates = async function (el) {
       '<button class="btn sm ghost" data-ed="' + i + '">' + Icon('edit', 16) + 'تعديل</button></div></div>';
   }
   // The fields of each template are saved when it is uploaded, so this screen opens without downloading the files.
-  async function draw() { list.innerHTML = types.map(rowHtml).join(''); }
+  async function draw() {
+    list.innerHTML = types.map(rowHtml).join('');
+    // Templates with no saved fields but already kept in this browser: read their fields here, show them,
+    // and save them all in one request.
+    var todo = types.filter(function (t) { return !checked[t.name] && !tagsOf(t).length; });
+    if (!todo.length) return;
+    var items = [];
+    await Promise.all(todo.map(function (t) {
+      return Templates.peek(t.name).then(function (buf) { return buf ? inspect(buf, t.extra_fields) : null; })
+        .then(function (c) { if (c) { checked[t.name] = c; items.push({ name: t.name, tags: c.known.concat(c.unknown) }); } }).catch(function () {});
+    }));
+    if (!items.length || !document.body.contains(list)) return;
+    list.innerHTML = types.map(rowHtml).join('');
+    Api.call('setTemplateTags', { items: items }).catch(function () {});
+  }
   async function refresh(msg) { App.boot = await Api.call('bootstrap'); types = App.boot.letterTypes; UI.toast(msg); draw(); }
 
   function reviewDialog(title, c, onSave) {
