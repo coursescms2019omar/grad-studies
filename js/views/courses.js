@@ -1,7 +1,7 @@
 // Bulk entry of course results: both courses arrive together on paper after course 2.
 var CourseFilter = { dept: '', degree: '' };
 Views.courses = async function (el) {
-  var rows = await App.loadRows(true), L = App.boot.lists, F = CourseFilter;
+  var sheet = await Api.call('courseSheet'), L = App.boot.lists, F = CourseFilter;
   el.innerHTML = '<div class="ph"><div><h1>إدخال نتائج الكورسات</h1><p class="sub">تصل نتيجة الكورسين معاً بعد الكورس الثاني. الدور الثاني مرة واحدة في نهاية السنة وللمكملين فقط.</p></div></div>' +
     '<div class="panel" style="margin-bottom:16px;padding:16px"><div class="form"><label class="f">القسم<select id="c-dept">' + UI.options(L.dept, F.dept, 'كل الأقسام') + '</select></label>' +
     '<label class="f">الشهادة<select id="c-degree">' + UI.options(L.degree, F.degree, 'كل الشهادات') + '</select></label></div></div>' +
@@ -9,13 +9,11 @@ Views.courses = async function (el) {
     '<div class="row" style="margin-top:14px"><button class="btn pri" id="c-save">' + Icon('check', 17) + 'حفظ النتائج المعدّلة</button><span class="muted" id="c-info"></span></div>';
   var data = {};
   async function draw() {
-    var list = rows.filter(function (r) { var s = r.student;
-      return ['مرحلة الكورسات', 'عائد بالاستمرارية'].indexOf(s.status) >= 0 && (!F.dept || s.dept === F.dept) && (!F.degree || s.degree === F.degree); });
-    list.sort(function (a, b) { return a.student.name.localeCompare(b.student.name, 'ar'); });
-    var full = await Promise.all(list.map(function (r) { return Api.call('getStudent', { id: r.student.id }); }));
+    var full = sheet.filter(function (r) { var s = r.student; return (!F.dept || s.dept === F.dept) && (!F.degree || s.degree === F.degree); });
+    full.sort(function (a, b) { return a.student.name.localeCompare(b.student.name, 'ar'); });
     data = {};
     document.getElementById('c-body').innerHTML = full.length ? full.map(function (g) {
-      var s = g.student, att = nextCourseAttempt(s, g.courses), old = g.courses.filter(function (c) { return Number(c.attempt) === att; })[0] || {};
+      var s = g.student, att = g.attempt, old = g.current;
       data[s.id] = { attempt: att, orig: [old.course1 || '', old.course2 || '', old.round2 || ''] };
       var sel = function (n, v) { return '<select data-id="' + UI.esc(s.id) + '" data-k="' + n + '" aria-label="' + n + '">' + UI.options(['ناجح', 'مكمل', 'راسب'], v, '—') + '</select>'; };
       return '<tr><td data-l="الطالب"><span class="name">' + UI.esc(s.name) + '</span><br><small class="muted">' + UI.esc(s.dept + '، ' + s.degree) + '</small></td><td data-l="المحاولة">' + att +
@@ -47,7 +45,7 @@ Views.courses = async function (el) {
     });
     if (missing) return UI.toast(missing + ' طالباً ينقصه أحد الكورسين', true);
     if (!items.length) return UI.toast('لا تغييرات للحفظ');
-    try { await Api.call('saveCourses', { items: items }); UI.toast('حُفظت نتائج ' + items.length + ' طالباً'); rows = await App.loadRows(true); draw(); }
+    try { await Api.call('saveCourses', { items: items }); UI.toast('حُفظت نتائج ' + items.length + ' طالباً'); App.rows = null; sheet = await Api.call('courseSheet'); draw(); }
     catch (e) { UI.toast(e.message, true); }
   };
   draw();

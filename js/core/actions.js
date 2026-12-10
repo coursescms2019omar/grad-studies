@@ -41,6 +41,50 @@ function recomputeAll(db, today) {
   db.students.forEach(function (s) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), st, today)); });
 }
 
+
+// ---- The browser's copy of the data: one snapshot at login, then the fresh rows each save returns ----
+var DATA_SHEETS = ['students'].concat(RELATED_SHEETS);
+var CONFIG_SHEETS = ['settings', 'lists', 'synonyms', 'letter_types', 'recipients'];
+
+function localDbFromSnapshot(snap) {
+  var db = { users: [], audit: [] };
+  DATA_SHEETS.forEach(function (k) { db[k] = (snap.data && snap.data[k]) || []; });
+  CONFIG_SHEETS.forEach(function (k) { db[k] = (snap.config && snap.config[k]) || []; });
+  return db;
+}
+
+function _studentRecords(db, id) {
+  var out = {};
+  DATA_SHEETS.forEach(function (k) { out[k] = db[k].filter(function (x) { return (k === 'students' ? x.id : x.student_id) === id; }); });
+  return out;
+}
+
+// What a save sends back so the browser copy stays equal to the sheet.
+function freshFor(db, action, a, result) {
+  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1 };
+  if (bulk[action]) return { snapshot: { data: _pick(db, DATA_SHEETS), config: _pick(db, CONFIG_SHEETS) } };
+  var ids = [];
+  var add = function (id) { if (id && ids.indexOf(id) < 0 && db.students.some(function (s) { return s.id === id; })) ids.push(id); };
+  add(a && a.student_id); add(a && a.id); add(result && result.id);
+  ((a && a.items) || []).forEach(function (it) { add(it.student_id); });
+  var out = { students: ids.map(function (id) { return { id: id, records: _studentRecords(db, id) }; }) };
+  if (config[action]) out.config = _pick(db, CONFIG_SHEETS);
+  return out;
+}
+function _pick(db, keys) { var o = {}; keys.forEach(function (k) { o[k] = db[k]; }); return JSON.parse(JSON.stringify(o)); }
+
+function applyFresh(db, fresh) {
+  if (!fresh) return db;
+  if (fresh.snapshot) { var n = localDbFromSnapshot(fresh.snapshot); Object.keys(n).forEach(function (k) { db[k] = n[k]; }); return db; }
+  (fresh.students || []).forEach(function (f) {
+    DATA_SHEETS.forEach(function (k) {
+      db[k] = db[k].filter(function (x) { return (k === 'students' ? x.id : x.student_id) !== f.id; }).concat(f.records[k] || []);
+    });
+  });
+  if (fresh.config) CONFIG_SHEETS.forEach(function (k) { if (fresh.config[k]) db[k] = fresh.config[k]; });
+  return db;
+}
+
 function createActions() {
   function newStudent(db, data, ctx) {
     ['name', 'dept', 'degree', 'start_date'].forEach(function (k) { if (!data[k]) throw new Error('حقل مطلوب ناقص: ' + _title(k)); });
@@ -71,6 +115,15 @@ function createActions() {
         letterTypes: db.letter_types.filter(function (t) { return t.name; }), recipients: db.recipients, today: ctx.today, demoCount: _demoIds(db).length };
     },
     listStudents: function (db, a, ctx) { return db.students.map(function (s) { return studentRow(db, s, ctx.today); }); },
+    startup: function (db, a, ctx) { return { boot: this.bootstrap(db, a, ctx), rows: this.listStudents(db, a, ctx) }; },
+    snapshot: function (db) { return { data: _pick(db, DATA_SHEETS), config: _pick(db, CONFIG_SHEETS) }; },
+    courseSheet: function (db, a, ctx) {
+      return db.students.filter(function (s) { return s.status === 'مرحلة الكورسات' || s.status === 'عائد بالاستمرارية'; }).map(function (s) {
+        var courses = _rel(db, s.id).courses, att = _ACT.nextCourseAttempt(s, courses);
+        var old = courses.filter(function (c) { return Number(c.attempt) === att; })[0] || {};
+        return { student: s, attempt: att, current: { course1: old.course1 || '', course2: old.course2 || '', round2: old.round2 || '' } };
+      });
+    },
     getStudent: function (db, a, ctx) { var s = _find(db, a.id); return Object.assign({ student: s, timeline: studentRow(db, s, ctx.today).timeline }, _rel(db, s.id)); },
     createStudent: function (db, a, ctx) { return newStudent(db, a.student || {}, ctx); },
     importStudents: function (db, a, ctx) { return { added: (a.rows || []).map(function (r) { return newStudent(db, r, ctx).id; }) }; },
@@ -154,6 +207,7 @@ function createActions() {
     saveTemplateMeta: function (db, a, ctx) {
       var t = _type(db, a.letterType);
       t.template_file_id = a.fileId; t.template_updated_at = ctx.stamp(); t.template_updated_by = ctx.user;
+      if (a.tags) t.template_tags = Array.isArray(a.tags) ? a.tags.join('، ') : String(a.tags);
       if (a.extra_fields !== undefined && a.extra_fields !== null) t.extra_fields = a.extra_fields;
       _audit(db, ctx, 'تحديث قالب', '', t.name); return t;
     },
@@ -162,12 +216,13 @@ function createActions() {
       if (!name) throw new Error('اكتب اسم الكتاب');
       if (db.letter_types.some(function (x) { return x.name === name; })) throw new Error('يوجد كتاب بهذا الاسم');
       var t = { name: name, template_file_id: a.fileId || '', linked_step: '', extra_fields: a.extra_fields || '', color: a.color || '#5b5bd6',
-        default_recipient: a.recipient || '', template_updated_at: ctx.stamp(), template_updated_by: ctx.user, active: 'نعم' };
+        default_recipient: a.recipient || '', template_updated_at: ctx.stamp(), template_updated_by: ctx.user, active: 'نعم',
+        template_tags: Array.isArray(a.tags) ? a.tags.join('، ') : String(a.tags || '') };
       db.letter_types.push(t); _audit(db, ctx, 'نوع كتاب جديد', '', name); return t;
     },
     updateLetterType: function (db, a, ctx) {
       var t = _type(db, a.name);
-      ['color', 'extra_fields', 'default_recipient', 'active'].forEach(function (k) { if (a.patch && k in a.patch) t[k] = a.patch[k]; });
+      ['color', 'extra_fields', 'default_recipient', 'active', 'template_tags'].forEach(function (k) { if (a.patch && k in a.patch) t[k] = a.patch[k]; });
       _audit(db, ctx, 'تعديل نوع كتاب', '', t.name); return t;
     },
     clearDemo: function (db, a, ctx) {
@@ -184,4 +239,4 @@ function createActions() {
   };
 }
 
-if (typeof module !== 'undefined') module.exports = { createActions, recomputeAll, nextStudentId, studentRow, RELATED_SHEETS };
+if (typeof module !== 'undefined') module.exports = { createActions, recomputeAll, nextStudentId, studentRow, RELATED_SHEETS, localDbFromSnapshot, freshFor, applyFresh };

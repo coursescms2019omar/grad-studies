@@ -1,6 +1,6 @@
 // Letters screen on the old «منظومة التأييدات» mechanism: search on the side, student card, one coloured button per letter type, status bar.
 Views.letters = async function (el, id) {
-  var rows = await App.loadRows(true), types = App.boot.letterTypes.filter(function (t) { return t.active !== 'لا'; }), cur = null;
+  var rows = await App.loadRows(), types = App.boot.letterTypes.filter(function (t) { return t.active !== 'لا'; }), cur = null;
   el.innerHTML = '<div class="ph"><div><h1>كتب التأييد</h1><p class="sub">ابحث عن الطالب، ثم اضغط زر الكتاب فينزل ملف Word مملوءاً وقابلاً للتعديل.</p></div></div>' +
     '<div class="letters"><aside class="panel side"><label class="f">اسم الطالب<input id="l-q" type="search" placeholder="اكتب الاسم ثم Enter" autocomplete="off"></label>' +
     '<div class="results" id="l-res"></div></aside>' +
@@ -50,7 +50,7 @@ Views.letters = async function (el, id) {
     var fname = s.name.split(' ').slice(0, 2).join(' ') + ' - ' + t.name + '.docx';
     await UI.saveFile(fname, blob);
     await Api.call('logLetter', { student_id: s.id, letter_type: t.name, recipient: recipient, extras: extras || {} });
-    cur = await Api.call('getStudent', { id: s.id }); hist();
+    cur.letters.push({ id: '', letter_type: t.name, recipient: recipient, issued_at: new Date().toISOString(), letter_no: '' }); hist();
     status('✓ صدر «' + t.name + '» لـ ' + s.name + ' — افتح الملف، وسجّل رقم الكتاب في صفحة الطالب بعد ترقيمه في الصادرة');
   }
   el.querySelector('#l-btns').addEventListener('click', function (e) {

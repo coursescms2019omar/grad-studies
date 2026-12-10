@@ -1,12 +1,39 @@
 // Router and page frame: right sidebar, top bar with student search. Views live in js/views/*.js.
-var App = { boot: null, user: null, rows: null };
+var App = { boot: null, user: null, rows: null, db: null };
 (function () {
   var NAV = [['home', 'الرئيسية', 'home'], ['students', 'الطلبة', 'users'], ['courses', 'إدخال النتائج', 'check'],
     ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout']];
   var CRUMB = { home: 'الرئيسية', students: 'الطلبة', student: 'الطلبة / صفحة الطالب', courses: 'إدخال النتائج', add: 'إضافة طالب', import: 'استيراد دفعة', letters: 'كتب التأييد', templates: 'قوالب الكتب' };
   App.title = function (sheet, key) { var c = SCHEMA.sheets[sheet].columns.filter(function (x) { return x[0] === key; })[0]; return c ? c[1] : key; };
   App.today = function () { return App.boot ? App.boot.today || todayBaghdad(new Date()) : todayBaghdad(new Date()); };
-  App.loadRows = async function (force) { if (!App.rows || force) App.rows = await Api.call('listStudents'); return App.rows; };
+  // The browser keeps a copy of the data (App.db): loaded once at login, merged after each save,
+  // and refreshed in the background so colleagues' changes show up. Screens read it with no waiting.
+  App.Local = createActions();
+  App.ctx = function () { return { user: App.user, today: todayBaghdad(new Date()), stamp: function () { return new Date().toISOString(); } }; };
+  App.readLocal = function (action, data) { return JSON.parse(JSON.stringify(App.Local[action](App.db, data, App.ctx()))); };
+  App.computeBoot = function () { return Object.assign(App.Local.bootstrap(App.db, {}, App.ctx()), { demo: !!APP_CONFIG.DEMO }); };
+  App.loadSnapshot = async function (background) {
+    var saves = App.saves || 0;
+    App.starting = App.starting || Api.call('snapshot');
+    try { var snap = await App.starting; } finally { App.starting = null; }
+    if (background && (App.saves || 0) !== saves) return; // a save landed meanwhile; its rows are newer than this copy
+    App.db = localDbFromSnapshot(snap); App.dbAt = Date.now(); App.rows = null; App.boot = App.computeBoot();
+  };
+  App.refreshData = async function (redraw) {
+    if (!App.db || App.refreshing) return;
+    App.refreshing = true;
+    try {
+      await App.loadSnapshot(true);
+      var h = (location.hash || '').slice(1), busy = document.querySelector('.veil') || /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
+      if (redraw && !busy && /^(home|students|)$/.test(h)) render();
+    } catch (e) { /* keep the copy we have; the next save or refresh tries again */ } finally { App.refreshing = false; }
+  };
+  setInterval(function () { if (document.visibilityState === 'visible' && Date.now() - (App.dbAt || 0) > 170000) App.refreshData(true); }, 30000);
+  window.addEventListener('focus', function () { if (Date.now() - (App.dbAt || 0) > 60000) App.refreshData(true); });
+  App.loadRows = async function () {
+    if (!App.rows) App.rows = App.readLocal('listStudents', {});
+    return App.rows;
+  };
   App.go = function (hash) { if (location.hash === '#' + hash) render(); else location.hash = '#' + hash; };
 
   function frame(route) {
@@ -19,7 +46,7 @@ var App = { boot: null, user: null, rows: null };
       : demoN ? '<div class="demo-card">في النظام ' + demoN + ' طالباً وهمياً للتجربة. امسحهم قبل إدخال الطلبة الحقيقيين.' +
       '<br><button id="demo-clear">' + Icon('close', 15) + 'مسح البيانات الوهمية</button></div>' : '';
     return '<div class="frame" id="frame"><aside class="side-nav" aria-label="القائمة">' +
-      '<div class="logo"><span class="mark">' + Icon('cap', 22) + '</span><div><b>الدراسات العليا</b><small>كلية علوم الحاسوب والرياضيات</small></div></div>' +
+      '<div class="logo"><span class="mark">' + Icon('cap', 22) + '</span><div><b>نظام الدراسات العليا</b><small>كلية علوم الحاسوب والرياضيات</small></div></div>' +
       '<div class="nav-l">العمل اليومي</div>' + NAV.map(function (n, i) {
         return (i === 4 ? '<div class="nav-l">الإدخال والكتب</div>' : '') + '<a class="nv' + (route === n[0] ? ' on' : '') + '" href="#' + n[0] + '"' + (route === n[0] ? ' aria-current="page"' : '') + '>' +
           Icon(n[2], 19) + '<span>' + n[1] + '</span>' + (cnt[n[0]] || '') + '</a>'; }).join('') +
@@ -35,9 +62,9 @@ var App = { boot: null, user: null, rows: null };
     var fr = document.getElementById('frame');
     document.getElementById('menu').onclick = function () { fr.classList.add('open'); };
     document.getElementById('veil-nav').onclick = function () { fr.classList.remove('open'); };
-    document.getElementById('logout').onclick = function () { Api.setSession(null); App.boot = null; App.rows = null; location.hash = '#login'; render(); };
+    document.getElementById('logout').onclick = function () { Api.setSession(null); App.boot = null; App.rows = null; App.db = null; location.hash = '#login'; render(); };
     var rb = document.getElementById('demo-reset');
-    if (rb) rb.onclick = function () { MockApi.reset(); App.rows = null; UI.toast('أُعيدت البيانات التجريبية'); render(); };
+    if (rb) rb.onclick = function () { MockApi.reset(); App.rows = null; App.db = null; UI.toast('أُعيدت البيانات التجريبية'); render(); };
     var cb = document.getElementById('demo-clear');
     if (cb) cb.onclick = function () {
       UI.modal('مسح البيانات الوهمية', '<p style="margin:0">سيُحذف ' + App.boot.demoCount + ' طالباً وهمياً وكل نتائجهم وتمديداتهم وكتبهم من الشيت. الطلبة الذين أدخلتموهم أنتم لا يُمسّون. لا يمكن التراجع عن هذا.</p>',
@@ -76,8 +103,9 @@ var App = { boot: null, user: null, rows: null };
     if (!s) { App.user = null; return Views.login(app); }
     App.user = s.user;
     try {
-      if (!App.boot) App.boot = await Api.call('bootstrap');
-      if (!App.rows) await App.loadRows();
+      if (!App.db) await App.loadSnapshot();
+      App.boot = App.computeBoot();
+      await App.loadRows();
     } catch (e) { app.innerHTML = '<p class="boot err">' + UI.esc(e.message) + '</p>'; return; }
     if (!Views[route] || route === 'login') { route = 'home'; param = ''; }
     var navRoute = route === 'student' ? 'students' : route;

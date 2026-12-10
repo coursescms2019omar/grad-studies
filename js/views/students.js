@@ -1,6 +1,6 @@
 var StudentFilter = { q: '', dept: '', degree: '', status: '', color: '', sort: 'end' };
 Views.students = async function (el) {
-  var rows = await App.loadRows(true), F = StudentFilter, L = App.boot.lists, today = App.today();
+  var rows = await App.loadRows(), F = StudentFilter, L = App.boot.lists, today = App.today();
   var statuses = ['مرحلة الكورسات', 'الامتحان الشامل', 'مرحلة البحث', 'عائد بالاستمرارية', 'مؤجل', 'ناقش', 'خريج', 'مرقّن قيده', 'منسحب', 'منقول'];
   var colors = [['red', 'أقل من 3 أشهر'], ['yellow', '3–6 أشهر'], ['green', 'أكثر من 6 أشهر'], ['expired', 'انتهت'], ['incomplete', 'بيانات ناقصة']];
   el.innerHTML = '<div class="ph"><div><h1>الطلبة</h1><p class="sub" id="st-count"></p></div><a class="btn pri" href="#add">' + Icon('plus', 17) + 'إضافة طالب</a></div>' +

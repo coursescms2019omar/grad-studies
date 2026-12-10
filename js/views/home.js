@@ -1,6 +1,6 @@
 var IRAQI_MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
 Views.home = async function (el) {
-  var rows = await App.loadRows(true), today = App.today(), al = computeAlerts(rows, today);
+  var rows = await App.loadRows(), today = App.today(), al = computeAlerts(rows, today);
   var tracked = rows.filter(function (r) { return TRACKED_STATUSES.indexOf(r.student.status) >= 0; });
   var cnt = function (f) { return rows.filter(f).length; }, urgent = al.red.length + al.expired.length;
   var stats = [

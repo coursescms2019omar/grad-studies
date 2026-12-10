@@ -33,22 +33,24 @@ Views.templates = async function (el) {
     return c.known.map(function (t) { return '<span class="pill ok plain">' + UI.esc(t) + '</span>'; }).join('') +
       c.unknown.map(function (t) { return '<span class="pill bad plain" title="اسم غير معروف، سيبقى مكانه فارغاً">' + UI.esc(t) + ' ؟</span>'; }).join('');
   };
-  async function draw() {
-    var rows = await Promise.all(types.map(async function (t) {
-      try { var buf = await Api.call('getTemplate', { letterType: t.name }); return { t: t, c: await inspect(buf, t.extra_fields) }; }
-      catch (e) { return { t: t, err: e.message }; }
-    }));
-    list.innerHTML = rows.map(function (r, i) { var t = r.t;
-      return '<div class="trow"><span class="tsw" style="--c:' + UI.esc(t.color || '#5b5bd6') + '">' + Icon('file', 20) + '</span>' +
-        '<div class="tmain"><div class="name">' + UI.esc(t.name) + '</div><div class="small">' +
-        (t.template_updated_at ? 'حُدّث ' + UI.fmt(String(t.template_updated_at).slice(0, 10)) + ' بواسطة ' + UI.esc(t.template_updated_by || '') : 'القالب الأصلي') +
-        (t.extra_fields ? '، ويُسأل عند الإصدار عن: ' + UI.esc(t.extra_fields) : '') + '</div>' +
-        (r.err ? '<p class="err">' + UI.esc(r.err) + '</p>' : '<div class="chips" style="margin-top:8px">' + chipList(r.c) + '</div>' +
-          (r.c.unknown.length ? '<p class="err" style="margin-top:6px">في القالب ' + r.c.unknown.length + ' اسم غير معروف وسيبقى مكانه فارغاً.</p>' : '')) + '</div>' +
-        '<div class="tact"><button class="btn sm" data-dl="' + i + '">' + Icon('download', 16) + 'تنزيل</button>' +
-        '<label class="btn sm">' + Icon('upload', 16) + 'رفع نسخة معدّلة<input type="file" accept=".docx" data-up="' + i + '" hidden></label>' +
-        '<button class="btn sm ghost" data-ed="' + i + '">' + Icon('edit', 16) + 'تعديل</button></div></div>'; }).join('');
+  var tagsOf = function (t) { return String(t.template_tags || '').split(/[،,]/).map(function (x) { return x.trim(); }).filter(Boolean); };
+  var checked = {};
+  function rowHtml(t, i) {
+    var c = checked[t.name] || (tagsOf(t).length ? checkTags(tagsOf(t), LETTER_TAGS, t.extra_fields) : null);
+    return '<div class="trow"><span class="tsw" style="--c:' + UI.esc(t.color || '#5b5bd6') + '">' + Icon('file', 20) + '</span>' +
+      '<div class="tmain"><div class="name">' + UI.esc(t.name) + '</div><div class="small">' +
+      (t.template_updated_at ? 'حُدّث ' + UI.fmt(String(t.template_updated_at).slice(0, 10)) + ' بواسطة ' + UI.esc(t.template_updated_by || '') : 'القالب الأصلي') +
+      (t.extra_fields ? '، ويُسأل عند الإصدار عن: ' + UI.esc(t.extra_fields) : '') + '</div>' +
+      (c && c.error ? '<p class="err">' + UI.esc(c.error) + '</p>'
+        : c ? '<div class="chips" style="margin-top:8px">' + chipList(c) + '</div>' +
+          (c.unknown.length ? '<p class="err" style="margin-top:6px">في القالب ' + c.unknown.length + ' اسم غير معروف وسيبقى مكانه فارغاً.</p>' : '')
+        : '<button class="btn sm ghost" data-ck="' + i + '" style="margin-top:6px">' + Icon('search', 16) + 'فحص حقول القالب</button>') + '</div>' +
+      '<div class="tact"><button class="btn sm" data-dl="' + i + '">' + Icon('download', 16) + 'تنزيل</button>' +
+      '<label class="btn sm">' + Icon('upload', 16) + 'رفع نسخة معدّلة<input type="file" accept=".docx" data-up="' + i + '" hidden></label>' +
+      '<button class="btn sm ghost" data-ed="' + i + '">' + Icon('edit', 16) + 'تعديل</button></div></div>';
   }
+  // The fields of each template are saved when it is uploaded, so this screen opens without downloading the files.
+  async function draw() { list.innerHTML = types.map(rowHtml).join(''); }
   async function refresh(msg) { App.boot = await Api.call('bootstrap'); types = App.boot.letterTypes; UI.toast(msg); draw(); }
 
   function reviewDialog(title, c, onSave) {
@@ -65,7 +67,17 @@ Views.templates = async function (el) {
   };
 
   list.addEventListener('click', async function (e) {
-    var b = e.target.closest('[data-dl],[data-ed]'); if (!b) return;
+    var b = e.target.closest('[data-dl],[data-ed],[data-ck]'); if (!b) return;
+    if (b.dataset.ck) {
+      var tc = types[+b.dataset.ck];
+      b.disabled = true; b.textContent = 'جاري الفحص…';
+      try {
+        var cbuf = await Api.call('getTemplate', { letterType: tc.name }), cc = await inspect(cbuf, tc.extra_fields);
+        checked[tc.name] = cc;
+        Api.call('updateLetterType', { name: tc.name, patch: { template_tags: cc.known.concat(cc.unknown).join('، ') } }).then(function (nt) { Object.assign(tc, nt); }).catch(function () {});
+      } catch (x) { checked[tc.name] = { error: x.message }; }
+      draw(); return;
+    }
     if (b.dataset.dl) {
       var t = types[+b.dataset.dl];
       try { var buf = await Api.call('getTemplate', { letterType: t.name });
@@ -85,7 +97,7 @@ Views.templates = async function (el) {
     try {
       var buf = await file.arrayBuffer(), c = await inspect(buf, t.extra_fields);
       reviewDialog('فحص القالب: ' + t.name, c, async function (asExtra) {
-        await Api.call('saveTemplate', { letterType: t.name, data: UI.bufToB64(buf), extra_fields: asExtra ? mergeExtra(t.extra_fields, c.unknown) : undefined });
+        await Api.call('saveTemplate', { letterType: t.name, data: UI.bufToB64(buf), tags: c.known.concat(c.unknown), extra_fields: asExtra ? mergeExtra(t.extra_fields, c.unknown) : undefined });
         refresh('حُفظ القالب الجديد لـ «' + t.name + '»، وسيُستعمل في الكتب من الآن');
       });
     } catch (x) { UI.toast(x.message, true); }
@@ -100,7 +112,7 @@ Views.templates = async function (el) {
       [{ label: 'إضافة الكتاب', cls: 'pri', onClick: async function (form) {
         var x = UI.formData(form);
         if (!picked) throw new Error('اختر قالب Word');
-        await Api.call('addLetterType', { name: x.name, color: x.color, recipient: x.recipient, extra_fields: x.extra_fields, data: UI.bufToB64(picked) });
+        await Api.call('addLetterType', { name: x.name, color: x.color, recipient: x.recipient, extra_fields: x.extra_fields, tags: check ? check.known.concat(check.unknown) : [], data: UI.bufToB64(picked) });
         refresh('أُضيف «' + x.name + '»، وظهر زره في شاشة كتب التأييد');
       } }, { label: 'إلغاء' }]);
     f.querySelector('#n-file').onchange = async function (e) {
