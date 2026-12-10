@@ -46,7 +46,7 @@ Views.student = async function (el, id) {
     (inCourses || !d.courses.length ? '<button class="btn sm" id="b-course">' + Icon('plus', 16) + 'تسجيل نتيجة</button>' : '') + '</div>' +
     (d.courses.length ? '<table><thead><tr><th>المحاولة</th><th>الكورس الأول</th><th>الكورس الثاني</th><th>الدور الثاني</th></tr></thead><tbody>' +
       d.courses.map(function (c) { return '<tr><td>' + c.attempt + '</td><td>' + res(c.course1) + '</td><td>' + res(c.course2) + '</td><td>' + res(c.round2) + '</td></tr>'; }).join('') + '</tbody></table>'
-      : '<p class="empty">لم تُسجّل نتائج بعد. تصل نتيجة الكورسين معاً بعد الكورس الثاني.</p>') +
+      : '<p class="empty">لم تُسجّل نتائج بعد.</p>') +
     (s.continuity === 'نعم' ? '<p class="muted" style="font-size:13.5px">عاد بالاستمرارية بالأمر ' + UI.esc(s.continuity_order || '') + ' في ' + UI.fmt(s.continuity_order_date) + ' — يجب أن يأخذ تمديداً.</p>' : '') +
     (phd ? '<div class="sec"><div class="panel-h"><h2>الامتحان الشامل</h2>' +
       (s.status === 'الامتحان الشامل' ? '<button class="btn sm" id="b-exam">' + Icon('plus', 16) + 'تسجيل امتحان</button>' : '') + '</div>' +
@@ -122,12 +122,18 @@ Views.student = async function (el, id) {
   if (bc) bc.onclick = function () {
     var att = nextCourseAttempt(s, d.courses), old = d.courses.filter(function (c) { return Number(c.attempt) === att; })[0] || {};
     var sel = function (n, v, lbl) { return '<label class="f">' + lbl + '<select name="' + n + '">' + UI.options(['ناجح', 'مكمل', 'راسب'], v, '—') + '</select></label>'; };
-    UI.modal('نتيجة الكورسات — المحاولة ' + att, '<div class="form">' + sel('course1', old.course1, 'الكورس الأول') + sel('course2', old.course2, 'الكورس الثاني') + sel('round2', old.round2, 'الدور الثاني (للمكملين)') + '</div>' +
-      '<p class="muted" style="font-size:13.5px;margin:0">الراسب في الدور الثاني يُرقَّن قيده تلقائياً.</p>',
+    var cf = UI.modal('نتيجة الكورسات — المحاولة ' + att, '<div class="form">' + sel('course1', old.course1, 'الكورس الأول') + sel('course2', old.course2, 'الكورس الثاني') + sel('round2', old.round2, 'الدور الثاني (للمكملين)') + '</div>' +
+      '<p class="muted" style="font-size:13.5px;margin:0">يمكنك حفظ نتيجة كورس واحد وإضافة الآخر لاحقاً. الدور الثاني يُفتح بعد إدخال الكورسين إذا كان الطالب مكملاً، والراسب فيه يُرقَّن قيده تلقائياً.</p>',
       [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
-        var x = UI.formData(f); if (!x.course1 || !x.course2) throw new Error('اختر نتيجة الكورسين');
+        var x = UI.formData(f); if (!x.course1 && !x.course2) throw new Error('اختر نتيجة كورس واحد على الأقل');
         await Api.call('saveCourses', { items: [{ student_id: s.id, attempt: att, course1: x.course1, course2: x.course2, round2: x.round2 }] }); reload('حُفظت النتيجة');
       } }, { label: 'إلغاء' }]);
+    var r2 = cf.round2, lock = function () {
+      r2.disabled = !(cf.course1.value && cf.course2.value && (cf.course1.value === 'مكمل' || cf.course2.value === 'مكمل'));
+      if (r2.disabled) r2.value = '';
+      cf.querySelector('[data-err]').textContent = '';
+    };
+    cf.addEventListener('change', lock); lock();
   };
   var be = document.getElementById('b-exam');
   if (be) be.onclick = function () {

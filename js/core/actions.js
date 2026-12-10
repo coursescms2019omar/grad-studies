@@ -146,11 +146,11 @@ function createActions() {
     saveCourses: function (db, a, ctx) {
       (a.items || []).forEach(function (it) {
         var s = _find(db, it.student_id), r = _rel(db, s.id), att = Number(it.attempt) || _ACT.nextCourseAttempt(s, r.courses);
-        // Course 1 may be entered alone; course 2 follows later. The second round comes after both, for those who must resit.
-        if (!it.course1) throw new Error(s.name + ': أدخل نتيجة الكورس الأول أولاً');
-        if (it.round2 && !(it.course2 && (it.course1 === 'مكمل' || it.course2 === 'مكمل'))) throw new Error(s.name + ': الدور الثاني بعد إدخال الكورسين، وللمكملين فقط');
+        // Either course may be entered on its own; the other follows later. The second round comes after both, for those who must resit.
+        if (!it.course1 && !it.course2) throw new Error(s.name + ': أدخل نتيجة كورس واحد على الأقل');
+        if (it.round2 && !(it.course1 && it.course2 && (it.course1 === 'مكمل' || it.course2 === 'مكمل'))) throw new Error(s.name + ': الدور الثاني بعد إدخال الكورسين، وللمكملين فقط');
         var old = db.courses.filter(function (c) { return c.student_id === s.id && Number(c.attempt) === att; })[0];
-        var rec = { student_id: s.id, attempt: att, course1: it.course1, course2: it.course2 || '', round2: it.round2 || '', entered_at: ctx.stamp(), entered_by: ctx.user };
+        var rec = { student_id: s.id, attempt: att, course1: it.course1 || '', course2: it.course2 || '', round2: it.round2 || '', entered_at: ctx.stamp(), entered_by: ctx.user };
         if (old) Object.assign(old, rec); else db.courses.push(rec);
         if (rec.round2 === 'راسب' && s.status !== 'مرقّن قيده') {
           db.events.push({ student_id: s.id, prev_status: s.status, new_status: 'مرقّن قيده', reason: 'رسوب في الدور الثاني', order_no: '', order_date: '',

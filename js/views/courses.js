@@ -1,4 +1,4 @@
-// Course results for the students in the courses stage. Course 1 can be saved on its own and course 2 added later;
+// Course results for the students in the courses stage. Either course can be saved on its own and the other added later;
 // the second round opens once both courses are in and one of them is «مكمل».
 var CourseFilter = { dept: '', degree: '' };
 Views.courses = async function (el) {
@@ -31,7 +31,6 @@ Views.courses = async function (el) {
     var changed = 0;
     Object.keys(data).forEach(function (id) {
       var c1 = pick(id, 'course1'), c2 = pick(id, 'course2'), r2 = pick(id, 'round2');
-      c2.disabled = !c1.value; if (c2.disabled) c2.value = '';
       r2.disabled = !(c1.value && c2.value && (c1.value === 'مكمل' || c2.value === 'مكمل')); if (r2.disabled) r2.value = '';
       if ([c1.value, c2.value, r2.value].join('|') !== data[id].orig.join('|')) changed++;
     });
@@ -44,7 +43,7 @@ Views.courses = async function (el) {
     var items = [];
     Object.keys(data).forEach(function (id) {
       var it = { student_id: id, attempt: data[id].attempt, course1: pick(id, 'course1').value, course2: pick(id, 'course2').value, round2: pick(id, 'round2').value };
-      if (it.course1 && [it.course1, it.course2, it.round2].join('|') !== data[id].orig.join('|')) items.push(it);
+      if ((it.course1 || it.course2) && [it.course1, it.course2, it.round2].join('|') !== data[id].orig.join('|')) items.push(it);
     });
     if (!items.length) return UI.toast('لا توجد نتائج جديدة للحفظ');
     var b = this; b.disabled = true;
