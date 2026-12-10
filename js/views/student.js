@@ -27,7 +27,7 @@ Views.student = async function (el, id) {
 
   el.innerHTML =
     '<div class="hero"><section class="panel"><div class="who-card"><span class="avatar">' + UI.esc(s.name.charAt(0)) + '</span><div style="flex:1">' +
-    '<span class="small num">' + UI.esc(s.id) + '</span><h1 style="font-size:clamp(24px,2.6vw,32px)">' + UI.esc(s.name) + '</h1>' +
+    '<h1>' + UI.esc(s.name) + '</h1>' +
     '<div class="meta">' + UI.pill(s.status) + [s.degree, s.dept, s.spec_exact !== s.dept ? s.spec_exact : '', s.channel ? 'قناة ' + s.channel : ''].filter(Boolean).map(function (x) {
       return '<span class="pill plain dead">' + UI.esc(x) + '</span>'; }).join('') +
     (s.incomplete === 'نعم' ? '<span class="pill warn">ناقص: ' + [!s.gender ? 'الجنس' : '', !s.mother ? 'اسم الأم' : ''].filter(Boolean).join('، ') + '</span>' : '') +

@@ -1,52 +1,56 @@
-// Bulk entry of course results: both courses arrive together on paper after course 2.
+// Course results for the students in the courses stage. Course 1 can be saved on its own and course 2 added later;
+// the second round opens once both courses are in and one of them is «مكمل».
 var CourseFilter = { dept: '', degree: '' };
 Views.courses = async function (el) {
   var sheet = await Api.call('courseSheet'), L = App.boot.lists, F = CourseFilter;
-  el.innerHTML = '<div class="ph"><div><h1>إدخال نتائج الكورسات</h1><p class="sub">تصل نتيجة الكورسين معاً بعد الكورس الثاني. الدور الثاني مرة واحدة في نهاية السنة وللمكملين فقط.</p></div></div>' +
-    '<div class="panel" style="margin-bottom:16px;padding:16px"><div class="form"><label class="f">القسم<select id="c-dept">' + UI.options(L.dept, F.dept, 'كل الأقسام') + '</select></label>' +
-    '<label class="f">الشهادة<select id="c-degree">' + UI.options(L.degree, F.degree, 'كل الشهادات') + '</select></label></div></div>' +
-    '<div class="tbl scroll"><table class="stack"><thead><tr><th>الطالب</th><th>المحاولة</th><th>الكورس الأول</th><th>الكورس الثاني</th><th>الدور الثاني</th></tr></thead><tbody id="c-body"></tbody></table></div>' +
-    '<div class="row" style="margin-top:14px"><button class="btn pri" id="c-save">' + Icon('check', 17) + 'حفظ النتائج المعدّلة</button><span class="muted" id="c-info"></span></div>';
+  el.innerHTML = '<div class="ph"><div><h1>إدخال نتائج الكورسات</h1></div></div>' +
+    '<section class="tbl"><div class="tbar">' +
+    '<select id="c-dept" aria-label="القسم">' + UI.options(L.dept, F.dept, 'كل الأقسام') + '</select>' +
+    '<select id="c-degree" aria-label="الشهادة">' + UI.options(L.degree, F.degree, 'كل الشهادات') + '</select>' +
+    '<span class="count" id="c-count"></span></div>' +
+    '<div class="scroll"><table class="stack res"><thead><tr><th>اسم الطالب</th><th>القسم</th><th>الشهادة</th><th>المحاولة</th><th>الكورس الأول</th><th>الكورس الثاني</th><th>الدور الثاني</th></tr></thead><tbody id="c-body"></tbody></table></div></section>' +
+    '<div class="row" style="margin-top:14px"><button class="btn pri" id="c-save">' + Icon('check', 17) + 'حفظ النتائج</button><span class="muted" id="c-info"></span></div>';
   var data = {};
-  async function draw() {
-    var full = sheet.filter(function (r) { var s = r.student; return (!F.dept || s.dept === F.dept) && (!F.degree || s.degree === F.degree); });
-    full.sort(function (a, b) { return a.student.name.localeCompare(b.student.name, 'ar'); });
+  var pick = function (id, k) { return el.querySelector('select[data-id="' + id + '"][data-k="' + k + '"]'); };
+  function draw() {
+    var list = sheet.filter(function (r) { var s = r.student; return (!F.dept || s.dept === F.dept) && (!F.degree || s.degree === F.degree); });
+    list.sort(function (a, b) { return a.student.name.localeCompare(b.student.name, 'ar'); });
     data = {};
-    document.getElementById('c-body').innerHTML = full.length ? full.map(function (g) {
-      var s = g.student, att = g.attempt, old = g.current;
-      data[s.id] = { attempt: att, orig: [old.course1 || '', old.course2 || '', old.round2 || ''] };
-      var sel = function (n, v) { return '<select data-id="' + UI.esc(s.id) + '" data-k="' + n + '" aria-label="' + n + '">' + UI.options(['ناجح', 'مكمل', 'راسب'], v, '—') + '</select>'; };
-      return '<tr><td data-l="الطالب"><span class="name">' + UI.esc(s.name) + '</span><br><small class="muted">' + UI.esc(s.dept + '، ' + s.degree) + '</small></td><td data-l="المحاولة">' + att +
-        (s.continuity === 'نعم' ? ' <span class="pill warn">استمرارية</span>' : '') + '</td><td data-l="الكورس الأول">' + sel('course1', old.course1) + '</td><td data-l="الكورس الثاني">' + sel('course2', old.course2) +
-        '</td><td data-l="الدور الثاني">' + sel('round2', old.round2) + '</td></tr>'; }).join('') : '<tr><td colspan="5" class="empty">لا يوجد طلبة في مرحلة الكورسات بهذه الشروط</td></tr>';
+    document.getElementById('c-count').innerHTML = 'عدد الطلبة: <b class="num">' + list.length + '</b>';
+    document.getElementById('c-body').innerHTML = list.map(function (g) {
+      var s = g.student, old = g.current;
+      data[s.id] = { attempt: g.attempt, orig: [old.course1 || '', old.course2 || '', old.round2 || ''] };
+      var sel = function (n, label, v) { return '<select data-id="' + UI.esc(s.id) + '" data-k="' + n + '" aria-label="' + label + ' — ' + UI.esc(s.name) + '">' + UI.options(['ناجح', 'مكمل', 'راسب'], v, '—') + '</select>'; };
+      return '<tr><td data-l="الطالب"><span class="name">' + UI.esc(s.name) + '</span></td><td data-l="القسم">' + UI.esc(s.dept) + '</td><td data-l="الشهادة">' + UI.esc(s.degree) + '</td>' +
+        '<td data-l="المحاولة" class="num">' + g.attempt + (s.continuity === 'نعم' ? ' <span class="pill warn">استمرارية</span>' : '') + '</td>' +
+        '<td data-l="الكورس الأول">' + sel('course1', 'الكورس الأول', old.course1) + '</td><td data-l="الكورس الثاني">' + sel('course2', 'الكورس الثاني', old.course2) + '</td>' +
+        '<td data-l="الدور الثاني">' + sel('round2', 'الدور الثاني', old.round2) + '</td></tr>'; }).join('');
     sync();
   }
   function sync() {
     var changed = 0;
     Object.keys(data).forEach(function (id) {
-      var get = function (k) { return el.querySelector('select[data-id="' + id + '"][data-k="' + k + '"]').value; };
-      var c1 = get('course1'), c2 = get('course2'), r2 = el.querySelector('select[data-id="' + id + '"][data-k="round2"]');
-      r2.disabled = !(c1 === 'مكمل' || c2 === 'مكمل'); if (r2.disabled) r2.value = '';
-      if ([c1, c2, r2.value].join('|') !== data[id].orig.join('|')) changed++;
+      var c1 = pick(id, 'course1'), c2 = pick(id, 'course2'), r2 = pick(id, 'round2');
+      c2.disabled = !c1.value; if (c2.disabled) c2.value = '';
+      r2.disabled = !(c1.value && c2.value && (c1.value === 'مكمل' || c2.value === 'مكمل')); if (r2.disabled) r2.value = '';
+      if ([c1.value, c2.value, r2.value].join('|') !== data[id].orig.join('|')) changed++;
     });
-    document.getElementById('c-info').textContent = changed ? changed + ' طالباً بنتائج جديدة' : 'لا تغييرات بعد';
+    document.getElementById('c-info').textContent = changed ? 'نتائج جديدة لـ ' + changed + ' من الطلبة' : '';
   }
   el.querySelector('#c-body').addEventListener('change', sync);
   document.getElementById('c-dept').onchange = function (e) { F.dept = e.target.value; draw(); };
   document.getElementById('c-degree').onchange = function (e) { F.degree = e.target.value; draw(); };
   document.getElementById('c-save').onclick = async function () {
-    var items = [], missing = 0;
+    var items = [];
     Object.keys(data).forEach(function (id) {
-      var get = function (k) { return el.querySelector('select[data-id="' + id + '"][data-k="' + k + '"]').value; };
-      var it = { student_id: id, attempt: data[id].attempt, course1: get('course1'), course2: get('course2'), round2: get('round2') };
-      if ([it.course1, it.course2, it.round2].join('|') === data[id].orig.join('|')) return;
-      if (!it.course1 || !it.course2) { missing++; return; }
-      items.push(it);
+      var it = { student_id: id, attempt: data[id].attempt, course1: pick(id, 'course1').value, course2: pick(id, 'course2').value, round2: pick(id, 'round2').value };
+      if (it.course1 && [it.course1, it.course2, it.round2].join('|') !== data[id].orig.join('|')) items.push(it);
     });
-    if (missing) return UI.toast(missing + ' طالباً ينقصه أحد الكورسين', true);
-    if (!items.length) return UI.toast('لا تغييرات للحفظ');
-    try { await Api.call('saveCourses', { items: items }); UI.toast('حُفظت نتائج ' + items.length + ' طالباً'); App.rows = null; sheet = await Api.call('courseSheet'); draw(); }
+    if (!items.length) return UI.toast('لا توجد نتائج جديدة للحفظ');
+    var b = this; b.disabled = true;
+    try { await Api.call('saveCourses', { items: items }); UI.toast('حُفظت نتائج ' + items.length + ' من الطلبة'); App.rows = null; sheet = await Api.call('courseSheet'); draw(); }
     catch (e) { UI.toast(e.message, true); }
+    finally { b.disabled = false; }
   };
   draw();
 };

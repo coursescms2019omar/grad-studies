@@ -1,7 +1,53 @@
 // Small UI helpers shared by all views.
 var UI = (function () {
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function fmt(iso) { if (!iso) return '—'; if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso))) return esc(iso); var p = String(iso).slice(0, 10).split('-'); return (+p[2]) + '/' + (+p[1]) + '/' + p[0]; }
+  // Every date on screen reads day/month/year: 10/02/2027.
+  function fmt(iso) { if (!iso) return '—'; if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso))) return esc(iso); var p = String(iso).slice(0, 10).split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+  var pad2 = function (n) { return String(n).padStart(2, '0'); };
+  // «10/2/2027», «10-02-2027», «10022027» or Arabic-Indic digits -> «2027-02-10»; null when it is not a real date.
+  function parseDmy(text) {
+    var t = String(text || '').replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).trim();
+    var m = t.match(/^(\d{1,2})[\/\-.\s](\d{1,2})[\/\-.\s](\d{4})$/) || t.match(/^(\d{2})(\d{2})(\d{4})$/);
+    if (!m) return null;
+    var d = +m[1], mo = +m[2], y = +m[3], dt = new Date(Date.UTC(y, mo - 1, d));
+    if (y < 1950 || y > 2100 || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+    return y + '-' + pad2(mo) + '-' + pad2(d);
+  }
+  // Each <input type=date> becomes a day/month/year text field with a calendar button. The date input keeps its
+  // name and its yyyy-mm-dd value, so forms and the code that reads them stay as they are.
+  var VALUE = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  function enhanceDate(n) {
+    if (n.dataset.dmy) return; n.dataset.dmy = '1';
+    var wrap = document.createElement('span'), t = document.createElement('input'), b = document.createElement('button');
+    wrap.className = 'dfield'; n.parentNode.insertBefore(wrap, n);
+    t.type = 'text'; t.setAttribute('data-dtext', ''); t.inputMode = 'numeric'; t.placeholder = 'يوم/شهر/سنة'; t.autocomplete = 'off'; t.maxLength = 10;
+    var lab = n.closest('label'); t.setAttribute('aria-label', ((lab && lab.firstChild && lab.firstChild.textContent) || 'التاريخ').trim() + '، يوم/شهر/سنة');
+    b.type = 'button'; b.className = 'dpick'; b.title = 'اختر من التقويم'; b.setAttribute('aria-label', 'اختر من التقويم'); b.innerHTML = Icon('calendar', 17);
+    wrap.appendChild(t); wrap.appendChild(b); wrap.appendChild(n);
+    n.tabIndex = -1; n.setAttribute('aria-hidden', 'true');
+    var show = function () { var v = VALUE.get.call(n); t.value = v ? fmt(v) : ''; wrap.classList.remove('bad'); };
+    Object.defineProperty(n, 'value', { configurable: true, get: function () { return VALUE.get.call(n); }, set: function (v) { VALUE.set.call(n, v); show(); } });
+    var push = function (iso) {
+      if (VALUE.get.call(n) === iso) return;
+      VALUE.set.call(n, iso); n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    t.addEventListener('input', function (e) {
+      // Digits and slashes only; a slash is added after the day and the month, and a typed one is not doubled.
+      var v = t.value.replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).replace(/[^\d\/]/g, '').replace(/\/{2,}/g, '/');
+      if (!/^delete/.test(e.inputType || '') && /^(\d{2}|\d{1,2}\/\d{2})$/.test(v)) v += '/';
+      if (v !== t.value) t.value = v.slice(0, 10);
+      var iso = parseDmy(t.value);
+      wrap.classList.toggle('bad', t.value.length >= 8 && !iso);
+      push(iso || '');
+    });
+    t.addEventListener('blur', function () { var iso = parseDmy(t.value); if (iso) t.value = fmt(iso); wrap.classList.toggle('bad', !!t.value.trim() && !iso); });
+    b.addEventListener('click', function () { try { n.showPicker(); } catch (x) { t.focus(); } });
+    n.addEventListener('change', function (e) { if (e.isTrusted) show(); });
+    show();
+  }
+  function enhanceDates(root) { (root.querySelectorAll ? root.querySelectorAll('input[type=date]') : []).forEach(enhanceDate); if (root.matches && root.matches('input[type=date]')) enhanceDate(root); }
+  new MutationObserver(function (list) { list.forEach(function (m) { m.addedNodes.forEach(function (nd) { if (nd.nodeType === 1) enhanceDates(nd); }); }); })
+    .observe(document.body, { childList: true, subtree: true });
   function days(a, b) { var x = a.split('-'), y = b.split('-'); return Math.round((Date.UTC(y[0], y[1] - 1, y[2]) - Date.UTC(x[0], x[1] - 1, x[2])) / 864e5); }
   function toast(msg, bad) {
     var t = document.createElement('div'); t.textContent = msg; if (bad) t.className = 'bad';
@@ -62,6 +108,6 @@ var UI = (function () {
   function months(n) { n = Number(n) || 0; return n === 1 ? 'شهر واحد' : n === 2 ? 'شهران' : n <= 10 ? n + ' أشهر' : n + ' شهراً'; }
   function bufToB64(buf) { var b = new Uint8Array(buf), out = ''; for (var i = 0; i < b.length; i += 0x8000) out += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(out); }
   function formData(form) { var o = {}; new FormData(form).forEach(function (v, k) { o[k] = String(v).trim(); }); return o; }
-  return { esc: esc, fmt: fmt, days: days, toast: toast, modal: modal, pill: pill, remaining: remaining, bar: bar, remHtml: remHtml,
+  return { esc: esc, fmt: fmt, parseDmy: parseDmy, days: days, toast: toast, modal: modal, pill: pill, remaining: remaining, bar: bar, remHtml: remHtml,
     options: options, saveFile: saveFile, formData: formData, months: months, bufToB64: bufToB64 };
 })();
