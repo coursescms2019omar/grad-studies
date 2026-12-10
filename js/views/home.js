@@ -1,7 +1,7 @@
 var IRAQI_MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
 // Home: a twelve-month calendar from this month on; inside each month, the students whose term ends in it.
 // Students whose term has already ended without an extension sit on one line above the calendar.
-// A month shows up to six students on one line each; a busy month opens its full list in a dialog.
+// A month shows up to ten students on one line each; a busier month opens its full list in a dialog.
 Views.home = async function (el) {
   var rows = await App.loadRows(), today = App.today();
   var tracked = rows.filter(function (r) { return TRACKED_STATUSES.indexOf(r.student.status) >= 0; });
@@ -18,7 +18,7 @@ Views.home = async function (el) {
   });
   var byEnd = function (a, b) { return String(a.timeline.currentEnd).localeCompare(String(b.timeline.currentEnd)); };
   months.forEach(function (x) { x.items.sort(byEnd); }); gone.sort(byEnd);
-  var SHOW = 6;
+  var SHOW = 10;
   // The first three parts of the name, keeping «عبد الله» and the like together.
   var short = function (n) {
     var w = String(n).split(/\s+/), out = [];
