@@ -1,0 +1,175 @@
+// One student's page: data, courses, PhD exam, research steps, extensions, status events and letters.
+var STEPS = [
+  [1, 'العنوان والمشرف', ['title', 'supervisor', 'supervisor2', 'supervision_date']],
+  [2, 'تغيير العنوان (إن وُجد)', ['new_title', 'title_change_order', 'title_change_order_date']],
+  [3, 'كتاب الكتابة بالإنجليزية', ['english_letter_no', 'english_letter_date']],
+  [4, 'التسليم للمقيّم اللغوي', ['lang_evaluator', 'lang_delivery_date']],
+  [5, 'التسليم للمقيّم العلمي', ['sci_evaluator', 'sci_delivery_date', 'sci_grade']],
+  [6, 'الأمر الإداري والمناقشة', ['defense_order', 'defense_order_date', 'defense_date']],
+  [7, 'أمر التخرج', ['grad_order', 'grad_order_date']]
+];
+var BASIC_FIELDS = ['name', 'gender', 'mother', 'dept', 'degree', 'spec_exact', 'channel', 'admit_year', 'admit_order', 'admit_order_date', 'start_date',
+  'thesis_lang', 'birth_year', 'prev_avg', 'job', 'hire_date', 'address', 'notes'];
+var DATE_FIELDS = /date$|_date/;
+
+Views.student = async function (el, id) {
+  var d = await Api.call('getStudent', { id: id }), s = d.student, t = d.timeline, R = d.research || {}, today = App.today();
+  var T = function (k) { return App.title('students', k); }, TR = function (k) { return App.title('research', k); };
+  var val = function (k, v) { return v ? (DATE_FIELDS.test(k) ? UI.fmt(v) : UI.esc(v)) : '<span class="muted">—</span>'; };
+  var rules = researchStepRules(s, R), phd = s.degree === 'دكتوراه';
+  var inCourses = ['مرحلة الكورسات', 'عائد بالاستمرارية'].indexOf(s.status) >= 0;
+  var visible = STEPS.filter(function (st) { return rules.visibleSteps.indexOf(st[0]) >= 0; });
+  var done = function (st) { return !!R[st[2][st[0] === 6 ? 2 : 0]] || (st[0] === 6 && !!R.defense_order); };
+  var next = visible.filter(function (st) { return st[0] !== 2 && !done(st); })[0];
+  var extInfo = t.extMonths ? 'المدة الأصلية تنتهي ' + UI.fmt(t.originalEnd) + '، ومُدِّدت ' + UI.months(t.extMonths) : 'بلا تمديد';
+  var statusOpts = s.status === 'مؤجل' ? ['عودة من التأجيل'] : s.status === 'مرقّن قيده' ? ['عائد بالاستمرارية'] :
+    ['مؤجل', 'مرقّن قيده', 'منسحب', 'منقول'];
+
+  el.innerHTML =
+    '<div class="hero"><section class="panel"><div class="who-card"><span class="avatar">' + UI.esc(s.name.charAt(0)) + '</span><div style="flex:1">' +
+    '<span class="small num">' + UI.esc(s.id) + '</span><h1 style="font-size:clamp(24px,2.6vw,32px)">' + UI.esc(s.name) + '</h1>' +
+    '<div class="meta">' + UI.pill(s.status) + [s.degree, s.dept, s.spec_exact !== s.dept ? s.spec_exact : '', s.channel ? 'قناة ' + s.channel : ''].filter(Boolean).map(function (x) {
+      return '<span class="pill plain dead">' + UI.esc(x) + '</span>'; }).join('') +
+    (s.incomplete === 'نعم' ? '<span class="pill warn">ناقص: ' + [!s.gender ? 'الجنس' : '', !s.mother ? 'اسم الأم' : ''].filter(Boolean).join('، ') + '</span>' : '') +
+    (s.special_case === 'نعم' ? '<span class="pill bad">استثناء الوزير</span>' : '') + '</div>' +
+    '<div class="row"><a class="btn pri" href="#letters-' + encodeURIComponent(s.id) + '">' + Icon('file', 17) + 'إصدار كتاب</a>' +
+    '<button class="btn" id="b-edit">' + Icon('edit', 17) + 'تعديل البيانات</button><button class="btn" id="b-status">' + Icon('swap', 17) + 'تغيير الحالة</button></div></div></div></section>' +
+    '<section class="panel tl"><span class="small">المدة المتبقية</span><div class="big">' + UI.remHtml(t, s).replace('class="rem', 'style="font-size:26px" class="rem') + '</div>' +
+    UI.bar(t, s, today) + '<div class="ends"><span>المباشرة ' + UI.fmt(s.start_date) + '</span><span>تنتهي ' + UI.fmt(t.currentEnd) + '</span></div>' +
+    '<p class="small" style="margin:12px 0 0">' + extInfo + (t.postponeMonths ? '، وأُضيف ' + UI.months(t.postponeMonths) + ' تأجيلاً' : '') + '</p></section></div>' +
+
+    '<div class="grid2">' +
+    '<section class="panel"><h2>البيانات الأساسية</h2><div class="kv">' + BASIC_FIELDS.filter(function (k) { return k !== 'name'; }).map(function (k) {
+      return '<div><span>' + T(k) + '</span>' + val(k, s[k]) + '</div>'; }).join('') + '</div></section>' +
+
+    '<section class="panel"><div class="panel-h"><h2>نتائج الكورسات</h2>' +
+    (inCourses || !d.courses.length ? '<button class="btn sm" id="b-course">' + Icon('plus', 16) + 'تسجيل نتيجة</button>' : '') + '</div>' +
+    (d.courses.length ? '<table><thead><tr><th>المحاولة</th><th>الكورس الأول</th><th>الكورس الثاني</th><th>الدور الثاني</th></tr></thead><tbody>' +
+      d.courses.map(function (c) { return '<tr><td>' + c.attempt + '</td><td>' + res(c.course1) + '</td><td>' + res(c.course2) + '</td><td>' + res(c.round2) + '</td></tr>'; }).join('') + '</tbody></table>'
+      : '<p class="empty">لم تُسجّل نتائج بعد. تصل نتيجة الكورسين معاً بعد الكورس الثاني.</p>') +
+    (s.continuity === 'نعم' ? '<p class="muted" style="font-size:13.5px">عاد بالاستمرارية بالأمر ' + UI.esc(s.continuity_order || '') + ' في ' + UI.fmt(s.continuity_order_date) + ' — يجب أن يأخذ تمديداً.</p>' : '') +
+    (phd ? '<div class="sec"><div class="panel-h"><h2>الامتحان الشامل</h2>' +
+      (s.status === 'الامتحان الشامل' ? '<button class="btn sm" id="b-exam">' + Icon('plus', 16) + 'تسجيل امتحان</button>' : '') + '</div>' +
+      (d.exams.length ? '<table><thead><tr><th>المحاولة</th><th>التاريخ</th><th>النتيجة</th></tr></thead><tbody>' + d.exams.map(function (x) {
+        return '<tr><td>' + x.attempt + '</td><td class="num">' + UI.fmt(x.exam_date) + '</td><td>' + res(x.result) + '</td></tr>'; }).join('') + '</tbody></table>'
+        : '<p class="empty">بعد اجتياز الكورسات وقبل البحث. الراسب يعيده ولا يُرقَّن.</p>') + '</div>' : '') +
+    '</section></div>' +
+
+    '<section class="panel sec"><h2>مرحلة البحث</h2>' + (inCourses ? '<p class="muted">تُفتح خطوات البحث بعد اجتياز الكورسات' + (phd ? ' والامتحان الشامل' : '') + '.</p>' : '') +
+    '<ol class="steps">' + visible.map(function (st, i) {
+      var cls = done(st) ? 'done' : (st === next ? 'next' : ''), blocked = st[0] === 4 && rules.blockedStep4Reason && !done(st);
+      if (blocked) cls = 'blocked';
+      return '<li class="' + cls + '"><span class="dot">' + (done(st) ? '✓' : i + 1) + '</span><div><div class="row" style="justify-content:space-between"><b>' + st[1] + '</b>' +
+        (inCourses ? '' : '<button class="btn sm" data-step="' + st[0] + '"' + (blocked ? ' disabled title="' + UI.esc(rules.blockedStep4Reason) + '"' : '') + '>' + (done(st) ? 'تعديل' : 'تسجيل') + '</button>') + '</div>' +
+        (blocked ? '<p class="err" style="margin:4px 0">' + UI.esc(rules.blockedStep4Reason) + '</p>' : '') +
+        (st[2].some(function (k) { return R[k]; }) ? '<div class="kv" style="margin-top:6px">' + st[2].filter(function (k) { return R[k]; }).map(function (k) {
+          return '<div><span>' + TR(k) + '</span>' + val(k, R[k]) + '</div>'; }).join('') + '</div>' : '') +
+        (st[0] === 6 && R.defense_date && t.currentEnd && R.defense_date > t.currentEnd ? '<p class="err" style="margin:4px 0">موعد المناقشة بعد انتهاء المدة — يحتاج تمديداً</p>' : '') +
+        '</div></li>'; }).join('') + '</ol></section>' +
+
+    '<div class="grid2 sec">' +
+    '<section class="panel"><div class="panel-h"><h2>التمديدات</h2><button class="btn sm" id="b-ext">' + Icon('plus', 16) + 'تمديد</button></div>' +
+    (d.extensions.length ? '<table><thead><tr><th>#</th><th>المدة</th><th>من</th><th>إلى</th><th>الأمر</th></tr></thead><tbody>' + d.extensions.map(function (x) {
+      return '<tr><td>' + x.seq + '</td><td>' + UI.months(x.months) + (x.minister_exception === 'نعم' ? ' <span class="pill bad">استثناء</span>' : '') + '</td><td class="num">' + UI.fmt(x.from_date) +
+        '</td><td class="num">' + UI.fmt(x.to_date) + '</td><td class="num">' + UI.esc(x.order_no || '—') + '</td></tr>'; }).join('') + '</tbody></table>'
+      : '<p class="empty">لا تمديدات. التمديد 3 أو 6 أو 12 شهراً ويبدأ من نهاية المدة الحالية.</p>') + '</section>' +
+    '<section class="panel"><h2>سجل الحالة</h2>' + (d.events.length ? '<ul class="timeline">' + d.events.map(function (e) {
+      return '<li>' + UI.esc(e.new_status) + (e.postpone_type ? ' (' + UI.esc(e.postpone_type) + ' — ' + UI.months(e.postpone_months) + ')' : '') +
+        '<br><span class="muted">' + UI.esc([e.reason, e.order_no ? 'أمر ' + e.order_no : '', UI.fmt(e.order_date || String(e.entered_at).slice(0, 10)), e.entered_by].filter(function (x) { return x && x !== '—'; }).join('، ')) + '</span></li>'; }).join('') + '</ul>'
+      : '<p class="empty">لا تغييرات يدوية على الحالة.</p>') + '</section></div>' +
+
+    '<section class="panel sec"><h2>الكتب الصادرة</h2>' + (d.letters.length ? '<div class="scroll"><table class="stack"><thead><tr><th>النوع</th><th>الجهة</th><th>تاريخ الإصدار</th><th>أصدره</th><th>رقم الكتاب</th></tr></thead><tbody>' +
+      d.letters.map(function (l) { return '<tr><td>' + UI.esc(l.letter_type) + '</td><td>' + UI.esc(l.recipient) + '</td><td class="num">' + UI.fmt(l.issued_at) + '</td><td>' + UI.esc(l.issued_by) +
+        '</td><td>' + (l.letter_no ? '<span class="num">' + UI.esc(l.letter_no) + '</span>' : '<button class="btn sm" data-letter="' + UI.esc(l.id) + '">تسجيل الرقم</button>') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+      : '<p class="empty">لم يصدر له كتاب بعد.</p>') + '</section>';
+
+  function res(v) { return v ? '<span class="pill ' + (v === 'ناجح' ? 'ok' : v === 'مكمل' ? 'warn' : 'bad') + '">' + UI.esc(v) + '</span>' : '<span class="muted">—</span>'; }
+  var reload = function (msg) { UI.toast(msg); App.rows = null; Views.student(el, id); };
+  var field = function (k, sheet, v, type) {
+    var title = App.title(sheet, k), L = App.boot.lists, opts = { gender: L.gender, dept: L.dept, degree: L.degree, channel: L.channel, thesis_lang: L.thesis_lang }[k];
+    if (k === 'spec_exact' && L.spec_exact[s.dept]) opts = L.spec_exact[s.dept];
+    if (opts) return '<label class="f">' + title + '<select name="' + k + '">' + UI.options(opts, v, '—') + '</select></label>';
+    if (k === 'notes') return '<label class="f">' + title + '<textarea name="' + k + '" rows="2">' + UI.esc(v) + '</textarea></label>';
+    return '<label class="f">' + title + '<input name="' + k + '" type="' + (type || (DATE_FIELDS.test(k) ? 'date' : 'text')) + '" value="' + UI.esc(v) + '"></label>';
+  };
+
+  document.getElementById('b-edit').onclick = function () {
+    UI.modal('تعديل بيانات الطالب', '<div class="form">' + BASIC_FIELDS.map(function (k) { return field(k, 'students', s[k]); }).join('') + '</div>',
+      [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
+        var data = UI.formData(f), patch = {};
+        BASIC_FIELDS.forEach(function (k) { if ((data[k] || '') !== (s[k] || '')) patch[k] = data[k]; });
+        if (!Object.keys(patch).length) return;
+        await Api.call('updateStudent', { id: s.id, patch: patch, baseUpdatedAt: s.updated_at }); reload('حُفظت البيانات');
+      } }, { label: 'إلغاء' }]);
+  };
+  document.getElementById('b-status').onclick = function () {
+    var f = UI.modal('تغيير حالة الطالب', '<label class="f">الحالة الجديدة<select name="new_status" id="ev-st">' + UI.options(statusOpts) + '</select></label>' +
+      '<label class="f" id="ev-pt">نوع التأجيل<select name="postpone_type"><option value="كورس">كورس — يضيف 6 أشهر</option><option value="سنة">سنة — يضيف 12 شهراً</option></select></label>' +
+      '<label class="f">السبب<input name="reason"></label><div class="form"><label class="f">رقم الأمر<input name="order_no"></label><label class="f">تاريخ الأمر<input name="order_date" type="date"></label></div>' +
+      '<p class="muted" id="ev-note" style="font-size:13.5px;margin:0"></p>',
+      [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
+        var data = UI.formData(f);
+        if (data.new_status === 'عائد بالاستمرارية' && !data.order_no) throw new Error('العودة بالاستمرارية تحتاج رقم الأمر الجامعي');
+        if (data.new_status !== 'مؤجل') delete data.postpone_type;
+        data.student_id = s.id; await Api.call('addEvent', data); reload('سُجّلت الحالة: ' + data.new_status);
+      } }, { label: 'إلغاء' }]);
+    var notes = { 'مؤجل': 'يعود بعد التأجيل إلى المرحلة نفسها، ولا يُحسب التأجيل من حد استثناء الوزير.', 'عائد بالاستمرارية': 'يعيد الكورسات كمحاولة ثانية، ولا يتغير تاريخ الانتهاء، ويجب أن يأخذ تمديداً.',
+      'عودة من التأجيل': 'يعود إلى: ' + (s.stage_before_postpone || 'مرحلة الكورسات'), 'مرقّن قيده': 'إنهاء العلاقة — بطلب الطالب أو بالرسوب في الدور الثاني.' };
+    var sync = function () { var v = f.querySelector('#ev-st').value; f.querySelector('#ev-pt').style.display = v === 'مؤجل' ? '' : 'none'; f.querySelector('#ev-note').textContent = notes[v] || ''; };
+    f.querySelector('#ev-st').onchange = sync; sync();
+  };
+  var bc = document.getElementById('b-course');
+  if (bc) bc.onclick = function () {
+    var att = nextCourseAttempt(s, d.courses), old = d.courses.filter(function (c) { return Number(c.attempt) === att; })[0] || {};
+    var sel = function (n, v, lbl) { return '<label class="f">' + lbl + '<select name="' + n + '">' + UI.options(['ناجح', 'مكمل', 'راسب'], v, '—') + '</select></label>'; };
+    UI.modal('نتيجة الكورسات — المحاولة ' + att, '<div class="form">' + sel('course1', old.course1, 'الكورس الأول') + sel('course2', old.course2, 'الكورس الثاني') + sel('round2', old.round2, 'الدور الثاني (للمكملين)') + '</div>' +
+      '<p class="muted" style="font-size:13.5px;margin:0">الراسب في الدور الثاني يُرقَّن قيده تلقائياً.</p>',
+      [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
+        var x = UI.formData(f); if (!x.course1 || !x.course2) throw new Error('اختر نتيجة الكورسين');
+        await Api.call('saveCourses', { items: [{ student_id: s.id, attempt: att, course1: x.course1, course2: x.course2, round2: x.round2 }] }); reload('حُفظت النتيجة');
+      } }, { label: 'إلغاء' }]);
+  };
+  var be = document.getElementById('b-exam');
+  if (be) be.onclick = function () {
+    UI.modal('الامتحان الشامل', '<div class="form"><label class="f">تاريخ الامتحان<input name="exam_date" type="date"></label><label class="f">النتيجة<select name="result">' + UI.options(['ناجح', 'راسب']) + '</select></label></div>',
+      [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
+        var x = UI.formData(f); if (!x.exam_date) throw new Error('أدخل تاريخ الامتحان');
+        x.student_id = s.id; await Api.call('saveExam', x); reload(x.result === 'ناجح' ? 'اجتاز الامتحان الشامل — انتقل إلى البحث' : 'سُجّل الرسوب، ويعيد الامتحان');
+      } }, { label: 'إلغاء' }]);
+  };
+  el.querySelectorAll('[data-step]').forEach(function (b) {
+    b.onclick = function () {
+      var st = STEPS.filter(function (x) { return x[0] === +b.dataset.step; })[0];
+      UI.modal('الخطوة: ' + st[1], '<div class="form">' + st[2].map(function (k) { return field(k, 'research', R[k], k === 'sci_grade' ? 'text' : undefined); }).join('') + '</div>' +
+        (st[0] === 6 ? '<p class="muted" style="font-size:13.5px;margin:0">الأمر الإداري يصدر عادة قبل المناقشة بـ 20–30 يوماً.</p>' : ''),
+        [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
+          var x = UI.formData(f), patch = {};
+          st[2].forEach(function (k) { if ((x[k] || '') !== (R[k] || '')) patch[k] = x[k]; });
+          if (!Object.keys(patch).length) return;
+          await Api.call('saveResearch', { student_id: s.id, patch: patch, baseUpdatedAt: R.updated_at }); reload('حُفظت الخطوة');
+        } }, { label: 'إلغاء' }]);
+    };
+  });
+  document.getElementById('b-ext').onclick = function () {
+    var f = UI.modal('تمديد مدة الطالب', '<label class="f">المدة<select name="months" id="x-m"><option value="3">3 أشهر</option><option value="6">6 أشهر</option><option value="12">سنة (12 شهراً)</option></select></label>' +
+      '<div class="form"><label class="f">رقم الأمر<input name="order_no"></label><label class="f">تاريخ الأمر<input name="order_date" type="date"></label></div><div id="x-prev" class="panel"></div>',
+      [{ label: 'تسجيل التمديد', cls: 'pri', onClick: async function (f) {
+        var x = UI.formData(f); x.student_id = s.id; await Api.call('addExtension', x); reload('سُجّل التمديد');
+      } }, { label: 'إلغاء' }]);
+    var sync = function () {
+      var r = nextExtensionRange(s, d.extensions, d.events, +f.querySelector('#x-m').value, App.boot.settings);
+      f.querySelector('#x-prev').innerHTML = 'من <b class="num">' + UI.fmt(r.from) + '</b> إلى <b class="num">' + UI.fmt(r.to) + '</b>' +
+        (r.needsMinisterException ? '<p class="err" style="margin:6px 0 0">مجموع التمديد سيتجاوز سنة — يحتاج استثناء الوزير.</p>' : '');
+    };
+    f.querySelector('#x-m').onchange = sync; sync();
+  };
+  el.querySelectorAll('[data-letter]').forEach(function (b) {
+    b.onclick = function () {
+      UI.modal('رقم الكتاب', '<label class="f">رقم الكتاب وتاريخه كما في الصادرة<input name="letter_no" placeholder="مثال: 3/7/2510 في 10/12/2026"></label>',
+        [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
+          var x = UI.formData(f); if (!x.letter_no) throw new Error('أدخل الرقم');
+          await Api.call('setLetterNo', { id: b.dataset.letter, letter_no: x.letter_no }); reload('سُجّل رقم الكتاب');
+        } }, { label: 'إلغاء' }]);
+    };
+  });
+};

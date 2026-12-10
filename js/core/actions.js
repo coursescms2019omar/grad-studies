@@ -1,0 +1,187 @@
+// Every operation of the system on an in-memory copy of the sheets (db = {sheetKey: rows[]}).
+// The demo page keeps db in the browser; Apps Script loads it from the Google Sheet and writes the changes back.
+// File storage (templates), sessions and tokens stay with each host; everything else lives here once.
+var _ACT = (typeof require !== 'undefined' && typeof module !== 'undefined')
+  ? Object.assign({}, require('./schema.gen.js'), require('./timeline.js'), require('./arabic.js'), require('./records.js'))
+  : { SCHEMA: SCHEMA, computeTimeline: computeTimeline, nextExtensionRange: nextExtensionRange, duplicateLevel: duplicateLevel,
+      recompute: recompute, nextCourseAttempt: nextCourseAttempt, applyEvent: applyEvent, settingsFromRows: settingsFromRows, listsFromRows: listsFromRows };
+
+var RELATED_SHEETS = ['courses', 'exams', 'research', 'extensions', 'events', 'letters'];
+
+function _settings(db) { return _ACT.settingsFromRows(db.settings); }
+function _rel(db, id) {
+  var by = function (k) { return (db[k] || []).filter(function (x) { return x.student_id === id; }); };
+  return { courses: by('courses'), exams: by('exams'), research: by('research')[0] || {}, extensions: by('extensions'), events: by('events'), letters: by('letters') };
+}
+function _find(db, id) { var s = db.students.filter(function (x) { return x.id === id; })[0]; if (!s) throw new Error('لم يُعثر على الطالب'); return s; }
+function _refresh(db, s, ctx) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), _settings(db), ctx.today), { updated_at: ctx.stamp(), updated_by: ctx.user }); }
+function _audit(db, ctx, action, id, details) { db.audit.push({ at: ctx.stamp(), user: ctx.user || '', action: action, student_id: id || '', details: details || '' }); }
+function _checkVersion(rec, base) { if (base && rec.updated_at !== base) throw new Error('عدّل زميلك هذا السجل، أعد التحميل'); }
+function _title(k) { var c = _ACT.SCHEMA.sheets.students.columns.filter(function (x) { return x[0] === k; })[0]; return c ? c[1] : k; }
+function _setting(db, key, value) {
+  var r = db.settings.filter(function (x) { return x.key === key; })[0];
+  if (r) r.value = value; else db.settings.push({ key: key, value: value });
+}
+function _demoIds(db) { var r = db.settings.filter(function (x) { return x.key === 'demo_ids'; })[0]; return r && r.value ? String(r.value).split(',').filter(Boolean) : []; }
+function _type(db, name) { var t = db.letter_types.filter(function (x) { return x.name === name; })[0]; if (!t) throw new Error('نوع الكتاب غير موجود'); return t; }
+
+function nextStudentId(db, startDate) {
+  var y = String(startDate || '').slice(0, 4) || '0000', n = 0;
+  db.students.forEach(function (s) { var p = String(s.id).split('-'); if (p[1] === y) n = Math.max(n, Number(p[2]) || 0); });
+  return 'GS-' + y + '-' + ('00' + (n + 1)).slice(-3);
+}
+
+function studentRow(db, s, today) {
+  var r = _rel(db, s.id);
+  return { student: s, timeline: _ACT.computeTimeline(s, r.extensions, r.events, _settings(db), today), research: r.research, extensions: r.extensions };
+}
+
+function recomputeAll(db, today) {
+  var st = _settings(db);
+  db.students.forEach(function (s) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), st, today)); });
+}
+
+function createActions() {
+  function newStudent(db, data, ctx) {
+    ['name', 'dept', 'degree', 'start_date'].forEach(function (k) { if (!data[k]) throw new Error('حقل مطلوب ناقص: ' + _title(k)); });
+    var s = Object.assign({ status: 'مرحلة الكورسات', continuity: '', notes: '' }, data);
+    if (!s.spec_general) s.spec_general = s.dept;
+    if (!s.spec_exact) s.spec_exact = s.spec_general;
+    if (!s.admit_year && s.start_date) { var y = +s.start_date.slice(0, 4); s.admit_year = +s.start_date.slice(5, 7) >= 7 ? y + '/' + (y + 1) : (y - 1) + '/' + y; }
+    var dup = db.students.filter(function (x) { return _ACT.duplicateLevel(x, s) === 'exact'; })[0];
+    if (dup) throw new Error('الطالب مسجل مسبقاً: ' + dup.id);
+    Object.assign(s, { id: nextStudentId(db, s.start_date), created_at: ctx.stamp() });
+    s.incomplete = (!s.gender || !s.mother) ? 'نعم' : '';
+    db.students.push(s); _refresh(db, s, ctx); _audit(db, ctx, 'إضافة طالب', s.id, s.name);
+    return s;
+  }
+
+  return {
+    listUsers: function (db) { return db.users.filter(function (u) { return u.state !== 'موقوف' && u.name; }).map(function (u) { return u.name; }); },
+    checkLogin: function (db, a, ctx) {
+      var u = db.users.filter(function (x) { return x.name === a.name; })[0];
+      if (!u || String(u.pin) !== String(a.pin)) throw new Error('الاسم أو الرمز غير صحيح');
+      if (u.state === 'موقوف') throw new Error('هذا الحساب موقوف، راجع مسؤول النظام');
+      u.last_login = ctx.stamp(); _audit(db, { user: u.name, stamp: ctx.stamp }, 'تسجيل دخول');
+      return u.name;
+    },
+    isActiveUser: function (db, name) { return db.users.some(function (u) { return u.name === name && u.state !== 'موقوف'; }); },
+    bootstrap: function (db, a, ctx) {
+      return { settings: _settings(db), lists: _ACT.listsFromRows(db.lists), synonyms: db.synonyms,
+        letterTypes: db.letter_types.filter(function (t) { return t.name; }), recipients: db.recipients, today: ctx.today, demoCount: _demoIds(db).length };
+    },
+    listStudents: function (db, a, ctx) { return db.students.map(function (s) { return studentRow(db, s, ctx.today); }); },
+    getStudent: function (db, a, ctx) { var s = _find(db, a.id); return Object.assign({ student: s, timeline: studentRow(db, s, ctx.today).timeline }, _rel(db, s.id)); },
+    createStudent: function (db, a, ctx) { return newStudent(db, a.student || {}, ctx); },
+    importStudents: function (db, a, ctx) { return { added: (a.rows || []).map(function (r) { return newStudent(db, r, ctx).id; }) }; },
+    updateStudent: function (db, a, ctx) {
+      var s = _find(db, a.id); _checkVersion(s, a.baseUpdatedAt);
+      ['name', 'dept', 'degree', 'start_date'].forEach(function (k) { if (k in a.patch && !a.patch[k]) throw new Error('لا يمكن ترك هذا الحقل فارغاً: ' + _title(k)); });
+      ['id', 'created_at', 'updated_at', 'updated_by', 'status'].forEach(function (k) { delete a.patch[k]; });
+      Object.assign(s, a.patch); s.incomplete = (!s.gender || !s.mother) ? 'نعم' : '';
+      _refresh(db, s, ctx); _audit(db, ctx, 'تعديل بيانات', s.id, Object.keys(a.patch).join('، ')); return s;
+    },
+    saveCourses: function (db, a, ctx) {
+      (a.items || []).forEach(function (it) {
+        var s = _find(db, it.student_id), r = _rel(db, s.id), att = Number(it.attempt) || _ACT.nextCourseAttempt(s, r.courses);
+        if (!it.course1 || !it.course2) throw new Error(s.name + ': أدخل نتيجة الكورسين');
+        if (it.round2 && !(it.course1 === 'مكمل' || it.course2 === 'مكمل')) throw new Error(s.name + ': الدور الثاني للمكملين فقط');
+        var old = db.courses.filter(function (c) { return c.student_id === s.id && Number(c.attempt) === att; })[0];
+        var rec = { student_id: s.id, attempt: att, course1: it.course1, course2: it.course2, round2: it.round2 || '', entered_at: ctx.stamp(), entered_by: ctx.user };
+        if (old) Object.assign(old, rec); else db.courses.push(rec);
+        if (rec.round2 === 'راسب' && s.status !== 'مرقّن قيده') {
+          db.events.push({ student_id: s.id, prev_status: s.status, new_status: 'مرقّن قيده', reason: 'رسوب في الدور الثاني', order_no: '', order_date: '',
+            postpone_type: '', postpone_months: 0, entered_at: ctx.stamp(), entered_by: ctx.user });
+          s.status = 'مرقّن قيده';
+        }
+        _refresh(db, s, ctx); _audit(db, ctx, 'نتائج الكورسات', s.id, [rec.course1, rec.course2, rec.round2].filter(Boolean).join(' / '));
+      });
+      return { saved: (a.items || []).length };
+    },
+    saveExam: function (db, a, ctx) {
+      var s = _find(db, a.student_id), n = db.exams.filter(function (e) { return e.student_id === s.id; }).length;
+      if (!a.exam_date || !a.result) throw new Error('أدخل تاريخ الامتحان ونتيجته');
+      db.exams.push({ student_id: s.id, attempt: n + 1, exam_date: a.exam_date, result: a.result, entered_at: ctx.stamp(), entered_by: ctx.user });
+      _refresh(db, s, ctx); _audit(db, ctx, 'الامتحان الشامل', s.id, a.result); return s;
+    },
+    saveResearch: function (db, a, ctx) {
+      var s = _find(db, a.student_id), r = db.research.filter(function (x) { return x.student_id === s.id; })[0];
+      if (r) _checkVersion(r, a.baseUpdatedAt);
+      var merged = Object.assign({}, r || {}, a.patch);
+      if (s.thesis_lang === 'إنجليزية' && !merged.english_letter_no && (merged.lang_delivery_date || merged.lang_evaluator)) throw new Error('يجب تسجيل كتاب الكتابة بالإنجليزية أولاً');
+      if (!r) { r = { student_id: s.id }; db.research.push(r); }
+      delete a.patch.student_id;
+      Object.assign(r, a.patch, { updated_at: ctx.stamp(), updated_by: ctx.user });
+      _refresh(db, s, ctx); _audit(db, ctx, 'خطوات البحث', s.id, Object.keys(a.patch).join('، ')); return r;
+    },
+    addExtension: function (db, a, ctx) {
+      var s = _find(db, a.student_id), r = _rel(db, s.id), months = Number(a.months);
+      if ([3, 6, 12].indexOf(months) < 0) throw new Error('مدة التمديد 3 أو 6 أو 12 شهراً فقط');
+      var range = _ACT.nextExtensionRange(s, r.extensions, r.events, months, _settings(db));
+      if (!range.from) throw new Error('لا يمكن التمديد: تاريخ المباشرة غير مسجل');
+      db.extensions.push({ student_id: s.id, seq: r.extensions.length + 1, months: months, from_date: range.from, to_date: range.to, order_no: a.order_no || '',
+        order_date: a.order_date || '', minister_exception: range.needsMinisterException ? 'نعم' : '', entered_at: ctx.stamp(), entered_by: ctx.user });
+      _refresh(db, s, ctx); _audit(db, ctx, 'تمديد', s.id, months + ' أشهر'); return range;
+    },
+    addEvent: function (db, a, ctx) {
+      var s = _find(db, a.student_id), out = _ACT.applyEvent(s, a);
+      if (a.new_status === 'عائد بالاستمرارية' && !a.order_no) throw new Error('العودة بالاستمرارية تحتاج رقم الأمر الجامعي');
+      db.events.push({ student_id: s.id, prev_status: s.status, new_status: a.new_status, reason: a.reason || '', order_no: a.order_no || '', order_date: a.order_date || '',
+        postpone_type: a.postpone_type || '', postpone_months: out.postpone_months, entered_at: ctx.stamp(), entered_by: ctx.user });
+      Object.assign(s, out.patch); _refresh(db, s, ctx); _audit(db, ctx, 'تغيير حالة', s.id, a.new_status); return s;
+    },
+    logLetter: function (db, a, ctx) {
+      var s = _find(db, a.student_id), t = _type(db, a.letter_type), n = 0;
+      db.letters.forEach(function (l) { n = Math.max(n, Number(String(l.id).replace(/\D/g, '')) || 0); });
+      var id = 'L-' + (n + 1);
+      db.letters.push({ id: id, student_id: s.id, letter_type: t.name, recipient: a.recipient || '', issued_at: ctx.stamp(), issued_by: ctx.user, letter_no: '',
+        notes: a.extras && Object.keys(a.extras).length ? JSON.stringify(a.extras) : '' });
+      if (a.recipient) {
+        var rc = db.recipients.filter(function (x) { return x.name === a.recipient; })[0];
+        if (rc) rc.uses = (Number(rc.uses) || 0) + 1; else db.recipients.push({ name: a.recipient, uses: 1 });
+      }
+      if (String(t.linked_step) === '4') {
+        var r = db.research.filter(function (x) { return x.student_id === s.id; })[0];
+        if (r && !r.lang_delivery_date) { r.lang_delivery_date = ctx.today; if (!r.lang_evaluator) r.lang_evaluator = a.recipient || ''; r.updated_at = ctx.stamp(); r.updated_by = ctx.user; _refresh(db, s, ctx); }
+      }
+      _audit(db, ctx, 'إصدار كتاب', s.id, t.name); return { id: id };
+    },
+    setLetterNo: function (db, a, ctx) {
+      var l = db.letters.filter(function (x) { return x.id === a.id; })[0]; if (!l) throw new Error('الكتاب غير موجود');
+      if (!a.letter_no) throw new Error('أدخل رقم الكتاب');
+      l.letter_no = a.letter_no; _audit(db, ctx, 'رقم كتاب', l.student_id, a.letter_no); return l;
+    },
+    saveTemplateMeta: function (db, a, ctx) {
+      var t = _type(db, a.letterType);
+      t.template_file_id = a.fileId; t.template_updated_at = ctx.stamp(); t.template_updated_by = ctx.user;
+      if (a.extra_fields !== undefined && a.extra_fields !== null) t.extra_fields = a.extra_fields;
+      _audit(db, ctx, 'تحديث قالب', '', t.name); return t;
+    },
+    addLetterTypeMeta: function (db, a, ctx) {
+      var name = String(a.name || '').trim();
+      if (!name) throw new Error('اكتب اسم الكتاب');
+      if (db.letter_types.some(function (x) { return x.name === name; })) throw new Error('يوجد كتاب بهذا الاسم');
+      var t = { name: name, template_file_id: a.fileId || '', linked_step: '', extra_fields: a.extra_fields || '', color: a.color || '#5b5bd6',
+        default_recipient: a.recipient || '', template_updated_at: ctx.stamp(), template_updated_by: ctx.user, active: 'نعم' };
+      db.letter_types.push(t); _audit(db, ctx, 'نوع كتاب جديد', '', name); return t;
+    },
+    updateLetterType: function (db, a, ctx) {
+      var t = _type(db, a.name);
+      ['color', 'extra_fields', 'default_recipient', 'active'].forEach(function (k) { if (a.patch && k in a.patch) t[k] = a.patch[k]; });
+      _audit(db, ctx, 'تعديل نوع كتاب', '', t.name); return t;
+    },
+    clearDemo: function (db, a, ctx) {
+      var ids = _demoIds(db), set = {};
+      ids.forEach(function (id) { set[id] = true; });
+      var before = db.students.length;
+      db.students = db.students.filter(function (s) { return !set[s.id]; });
+      RELATED_SHEETS.forEach(function (k) { db[k] = db[k].filter(function (x) { return !set[x.student_id]; }); });
+      db.audit = db.audit.filter(function (x) { return !set[x.student_id]; });
+      _setting(db, 'demo_ids', '');
+      _audit(db, ctx, 'مسح البيانات الوهمية', '', String(before - db.students.length));
+      return { removed: before - db.students.length };
+    }
+  };
+}
+
+if (typeof module !== 'undefined') module.exports = { createActions, recomputeAll, nextStudentId, studentRow, RELATED_SHEETS };
