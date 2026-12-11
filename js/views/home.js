@@ -8,7 +8,7 @@ Views.home = async function (el) {
   var y = +today.slice(0, 4), m = +today.slice(5, 7), months = [], gone = [];
   for (var i = 0; i < 12; i++) {
     var mm = (m - 1 + i) % 12, yy = y + Math.floor((m - 1 + i) / 12);
-    months.push({ key: yy + '-' + String(mm + 1).padStart(2, '0'), name: IRAQI_MONTHS[mm], year: yy, items: [], now: i === 0 });
+    months.push({ key: yy + '-' + String(mm + 1).padStart(2, '0'), num: mm + 1, name: IRAQI_MONTHS[mm], year: yy, items: [], now: i === 0 });
   }
   tracked.forEach(function (r) {
     var e = r.timeline.currentEnd; if (!e) return;
@@ -33,7 +33,7 @@ Views.home = async function (el) {
       gone.map(function (r) { return '<a href="' + link(r.student) + '">' + UI.esc(short(r.student.name)) + '<small class="num">' + UI.fmt(r.timeline.currentEnd) + '</small></a>'; }).join('') + '</div>' : '') +
     '<div class="cal">' + months.map(function (x) {
       return '<section class="cal-m' + (x.now ? ' now' : '') + (x.items.length ? ' has' : '') + '" aria-label="' + x.name + ' ' + x.year + (x.now ? '، الشهر الحالي' : '') + '"' + (x.now ? ' title="الشهر الحالي"' : '') + '>' +
-        '<header><b>' + x.name + '<small class="num">' + x.year + '</small></b><span class="n' + (x.items.some(function (r) { return r.timeline.color === 'red'; }) ? ' hot' : '') +
+        '<header><b><span class="mno num" data-m="' + x.num + '" aria-hidden="true">' + x.num + '</span>' + x.name + '<small class="num">' + x.year + '</small></b><span class="n' + (x.items.some(function (r) { return r.timeline.color === 'red'; }) ? ' hot' : '') +
         '" title="عدد الطلبة">' + x.items.length + '</span></header>' +
         '<div class="list">' + (x.items.length ? x.items.slice(0, SHOW).map(function (r) { var s = r.student;
           return '<a class="row1 c-' + r.timeline.color + '" href="' + link(s) + '" title="' + UI.esc(s.name + ' — ' + s.degree + '، ' + s.dept) + '"><span>' + UI.esc(short(s.name)) + '</span>' +
