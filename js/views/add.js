@@ -23,7 +23,7 @@ Views.add = async function (el) {
     if (miss.length) { err.textContent = 'أكمل: ' + miss.map(T).join('، '); document.getElementById('a-' + miss[0]).focus(); return; }
     if (L.spec_exact[x.dept] && !x.spec_exact) { err.textContent = 'اختر التخصص الدقيق'; return; }
     x.spec_general = x.dept; if (!x.spec_exact) x.spec_exact = x.dept;
-    try { var s = await Api.call('createStudent', { student: x }); App.rows = null; UI.toast('أُضيف الطالب ' + s.id); App.go('student-' + s.id); }
+    try { var s = await Api.call('createStudent', { student: x }); App.rows = null; UI.toast('أُضيف الطالب ' + s.name); App.go('student-' + s.id); }
     catch (z) { err.textContent = z.message; }
   };
   f.name.focus();

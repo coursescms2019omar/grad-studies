@@ -1,12 +1,14 @@
 // Small UI helpers shared by all views.
 var UI = (function () {
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  // Every date on screen reads day/month/year: 10/02/2027.
-  function fmt(iso) { if (!iso) return '—'; if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso))) return esc(iso); var p = String(iso).slice(0, 10).split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+  // Every date on screen reads from the right: day, then month, then year (2027/02/10 seen left to right).
+  // A right-to-left mark after the day and the month keeps that order inside Arabic text and inside tables.
+  var RLM = '\u200F';
+  function fmt(iso) { if (!iso) return '—'; if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso))) return esc(iso); var p = String(iso).slice(0, 10).split('-'); return p[2] + RLM + '/' + p[1] + RLM + '/' + p[0]; }
   var pad2 = function (n) { return String(n).padStart(2, '0'); };
   // «10/2/2027», «10-02-2027», «10022027» or Arabic-Indic digits -> «2027-02-10»; null when it is not a real date.
   function parseDmy(text) {
-    var t = String(text || '').replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).trim();
+    var t = String(text || '').replace(/[\u200E\u200F]/g, '').replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).trim();
     var m = t.match(/^(\d{1,2})[\/\-.\s](\d{1,2})[\/\-.\s](\d{4})$/) || t.match(/^(\d{2})(\d{2})(\d{4})$/);
     if (!m) return null;
     var d = +m[1], mo = +m[2], y = +m[3], dt = new Date(Date.UTC(y, mo - 1, d));
@@ -20,7 +22,7 @@ var UI = (function () {
     if (n.dataset.dmy) return; n.dataset.dmy = '1';
     var wrap = document.createElement('span'), t = document.createElement('input'), b = document.createElement('button');
     wrap.className = 'dfield'; n.parentNode.insertBefore(wrap, n);
-    t.type = 'text'; t.setAttribute('data-dtext', ''); t.inputMode = 'numeric'; t.placeholder = 'يوم/شهر/سنة'; t.autocomplete = 'off'; t.maxLength = 10;
+    t.type = 'text'; t.setAttribute('data-dtext', ''); t.inputMode = 'numeric'; t.placeholder = 'يوم/شهر/سنة'; t.autocomplete = 'off'; t.maxLength = 12; t.dir = 'rtl';
     var lab = n.closest('label'); t.setAttribute('aria-label', ((lab && lab.firstChild && lab.firstChild.textContent) || 'التاريخ').trim() + '، يوم/شهر/سنة');
     b.type = 'button'; b.className = 'dpick'; b.title = 'اختر من التقويم'; b.setAttribute('aria-label', 'اختر من التقويم'); b.innerHTML = Icon('calendar', 17);
     wrap.appendChild(t); wrap.appendChild(b); wrap.appendChild(n);
@@ -33,9 +35,11 @@ var UI = (function () {
     };
     t.addEventListener('input', function (e) {
       // Digits and slashes only; a slash is added after the day and the month, and a typed one is not doubled.
+      // Each slash carries a right-to-left mark, so the day stays on the right while typing.
       var v = t.value.replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).replace(/[^\d\/]/g, '').replace(/\/{2,}/g, '/');
       if (!/^delete/.test(e.inputType || '') && /^(\d{2}|\d{1,2}\/\d{2})$/.test(v)) v += '/';
-      if (v !== t.value) t.value = v.slice(0, 10);
+      v = v.slice(0, 10).split('/').join(RLM + '/');
+      if (v !== t.value) t.value = v;
       var iso = parseDmy(t.value);
       wrap.classList.toggle('bad', t.value.length >= 8 && !iso);
       push(iso || '');
@@ -49,9 +53,14 @@ var UI = (function () {
   new MutationObserver(function (list) { list.forEach(function (m) { m.addedNodes.forEach(function (nd) { if (nd.nodeType === 1) enhanceDates(nd); }); }); })
     .observe(document.body, { childList: true, subtree: true });
   function days(a, b) { var x = a.split('-'), y = b.split('-'); return Math.round((Date.UTC(y[0], y[1] - 1, y[2]) - Date.UTC(x[0], x[1] - 1, x[2])) / 864e5); }
-  function toast(msg, bad) {
+  function toast(msg, bad, ms) {
     var t = document.createElement('div'); t.textContent = msg; if (bad) t.className = 'bad';
-    document.getElementById('toast').appendChild(t); setTimeout(function () { t.remove(); }, bad ? 6000 : 3500);
+    document.getElementById('toast').appendChild(t); setTimeout(function () { t.remove(); }, ms || (bad ? 6000 : 3500));
+  }
+  function busy(b, on) {
+    if (!b) return;
+    if (on) { b.dataset.label = b.dataset.label || b.innerHTML; b.disabled = true; b.classList.add('busy'); b.innerHTML = '<i class="spin"></i>جاري الحفظ…'; }
+    else if (b.dataset.label) { b.disabled = false; b.classList.remove('busy'); b.innerHTML = b.dataset.label; delete b.dataset.label; }
   }
   function modal(title, bodyHtml, actions) {
     var root = document.getElementById('modal-root');
@@ -62,7 +71,10 @@ var UI = (function () {
     var form = root.querySelector('form'), close = function () { root.innerHTML = ''; };
     var run = async function (i) {
       var a = actions[i]; if (!a.onClick) return close();
+      var b = form.querySelector('button[data-i="' + i + '"]'); if (b.disabled) return;
+      var slow = setTimeout(function () { busy(b, true); }, 150); // only a save that waits for the server shows this
       try { var r = await a.onClick(form); if (r !== false) close(); } catch (e) { form.querySelector('[data-err]').textContent = e.message; }
+      finally { clearTimeout(slow); busy(b, false); }
     };
     form.addEventListener('submit', function (e) { e.preventDefault(); run(0); });
     form.querySelectorAll('button[type=button]').forEach(function (b) { b.onclick = function () { run(+b.dataset.i); }; });
@@ -108,6 +120,6 @@ var UI = (function () {
   function months(n) { n = Number(n) || 0; return n === 1 ? 'شهر واحد' : n === 2 ? 'شهران' : n <= 10 ? n + ' أشهر' : n + ' شهراً'; }
   function bufToB64(buf) { var b = new Uint8Array(buf), out = ''; for (var i = 0; i < b.length; i += 0x8000) out += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(out); }
   function formData(form) { var o = {}; new FormData(form).forEach(function (v, k) { o[k] = String(v).trim(); }); return o; }
-  return { esc: esc, fmt: fmt, parseDmy: parseDmy, days: days, toast: toast, modal: modal, pill: pill, remaining: remaining, bar: bar, remHtml: remHtml,
+  return { esc: esc, fmt: fmt, parseDmy: parseDmy, busy: busy, days: days, toast: toast, modal: modal, pill: pill, remaining: remaining, bar: bar, remHtml: remHtml,
     options: options, saveFile: saveFile, formData: formData, months: months, bufToB64: bufToB64 };
 })();

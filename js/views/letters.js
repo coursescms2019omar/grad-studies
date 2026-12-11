@@ -49,24 +49,10 @@ Views.letters = async function (el, id) {
     var blob = doc.getZip().generate({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
     var fname = s.name.split(' ').slice(0, 2).join(' ') + ' - ' + t.name + '.docx';
     await UI.saveFile(fname, blob);
-    // The file is ready now; the letter log is written in the background (one retry, then a button to retry).
-    var entry = { id: '', letter_type: t.name, recipient: recipient, issued_at: new Date().toISOString(), letter_no: '' }, mine = cur;
-    mine.letters.push(entry); hist();
-    var done = '✓ صدر «' + t.name + '» لـ ' + s.name + ' — افتح الملف، وسجّل رقم الكتاب في صفحة الطالب بعد ترقيمه في الصادرة';
-    status('✓ صدر «' + t.name + '» لـ ' + s.name + ' — جاري تسجيله في سجل الكتب…');
-    var here = function () { return cur === mine && document.getElementById('l-status'); };
-    var log = function () { return Api.call('logLetter', { student_id: s.id, letter_type: t.name, recipient: recipient, extras: extras || {} }); };
-    log().catch(function () { return new Promise(function (r) { setTimeout(r, 2000); }).then(log); }).then(function () {
-      if (here()) status(done);
-    }, function (err) {
-      UI.toast('صدر كتاب «' + t.name + '» لـ ' + s.name + ' لكنه لم يُسجَّل في سجل الكتب: ' + err.message, true);
-      if (!here()) return;
-      status('✗ صدر الملف لكنه لم يُسجَّل في سجل الكتب: ' + err.message + ' ');
-      var b = document.createElement('button'); b.id = 'l-retry'; b.className = 'btn sm'; b.textContent = 'أعد التسجيل';
-      b.onclick = function () { b.disabled = true; status('جاري تسجيله في سجل الكتب…'); log().then(function () { if (here()) status(done); },
-        function (e2) { if (here()) { status('✗ لم يُسجَّل بعد: ' + e2.message + ' '); b.disabled = false; document.getElementById('l-status').appendChild(b); } }); };
-      document.getElementById('l-status').appendChild(b);
-    });
+    // The letter is recorded at once here and reaches the sheet in the background (retried if the connection drops).
+    await Api.call('logLetter', { student_id: s.id, letter_type: t.name, recipient: recipient, extras: extras || {} });
+    cur.letters.push({ id: '', letter_type: t.name, recipient: recipient, issued_at: new Date().toISOString(), letter_no: '' }); hist();
+    status('✓ صدر «' + t.name + '» لـ ' + s.name + ' — افتح الملف، وسجّل رقم الكتاب في صفحة الطالب بعد ترقيمه في الصادرة');
   }
   el.querySelector('#l-btns').addEventListener('click', function (e) {
     var b = e.target.closest('.lbtn'); if (!b || !cur) return;

@@ -12,15 +12,21 @@ var App = { boot: null, user: null, rows: null, db: null };
   App.readLocal = function (action, data) { return JSON.parse(JSON.stringify(App.Local[action](App.db, data, App.ctx()))); };
   App.computeBoot = function () { return Object.assign(App.Local.bootstrap(App.db, {}, App.ctx()), { demo: !!APP_CONFIG.DEMO }); };
   App.loadSnapshot = async function (background) {
+    if (background && Api.pending()) return; // saves are on their way; their answers bring the fresh rows
     var saves = App.saves || 0;
     App.starting = App.starting || Api.call('snapshot');
     try { var snap = await App.starting; } finally { App.starting = null; }
-    if (background && (App.saves || 0) !== saves) return; // a save landed meanwhile; its rows are newer than this copy
+    if (background && ((App.saves || 0) !== saves || Api.pending())) return; // a save landed meanwhile; its rows are newer than this copy
     App.useSnapshot(snap);
   };
   App.useSnapshot = function (snap) {
     App.db = localDbFromSnapshot(snap); App.dbAt = Date.now(); App.rows = null; App.boot = App.computeBoot();
     Templates.sync();
+  };
+  // A save the server refused: show the server's copy again, on whatever page is open.
+  App.revert = async function () {
+    try { await App.loadSnapshot(); } catch (e) {}
+    if (!document.querySelector('.veil')) render();
   };
   App.refreshData = async function (redraw) {
     if (!App.db || App.refreshing) return;
@@ -55,7 +61,7 @@ var App = { boot: null, user: null, rows: null, db: null };
       : '<span>' + (GROUP_OF[route] || '') + '</span>' + Icon('chevl', 14) + '<span>' + ((NAMES[route] || [])[1] || '') + '</span>';
     return '<div class="shell" id="frame"><header class="topbar"><button class="menu" id="menu" aria-label="القائمة">' + Icon('menu', 20) + '</button>' +
       '<a class="brand" href="#home"><img src="img/csm-logo.jpg" alt="شعار كلية علوم الحاسوب والرياضيات"><div><b>نظام الدراسات العليا</b><small>كلية علوم الحاسوب والرياضيات</small></div></a>' +
-      '<div class="tb-end"><span class="today" title="تاريخ اليوم">' + Icon('calendar', 16) + '<span class="num">' + UI.fmt(App.today()) + '</span></span>' +
+      '<div class="tb-end"><span id="saving" class="saving" role="status" hidden></span><span class="today" title="تاريخ اليوم">' + Icon('calendar', 16) + '<span class="num">' + UI.fmt(App.today()) + '</span></span>' +
       '<div class="me"><span class="avatar">' + UI.esc((App.user || '؟').charAt(0)) + '</span><div class="who"><b>' + UI.esc(App.user) + '</b><small>شعبة الدراسات العليا</small></div>' +
       '<button class="icon-btn" id="logout" title="تسجيل الخروج" aria-label="تسجيل الخروج">' + Icon('logout', 19) + '</button></div></div></header>' +
       '<aside class="side-nav" aria-label="القائمة">' + GROUPS.map(function (g) {
@@ -70,7 +76,11 @@ var App = { boot: null, user: null, rows: null, db: null };
     var fr = document.getElementById('frame');
     document.getElementById('menu').onclick = function () { fr.classList.toggle('open'); };
     document.getElementById('veil-nav').onclick = function () { fr.classList.remove('open'); };
-    document.getElementById('logout').onclick = function () { Api.setSession(null); App.boot = null; App.rows = null; App.db = null; location.hash = '#login'; render(); };
+    document.getElementById('logout').onclick = async function () {
+      // saves still on their way finish first, so nothing typed is lost
+      if (Api.pending()) { this.disabled = true; UI.toast('لحظة، يكتمل حفظ آخر التغييرات ثم يتم الخروج'); await Api.drained(); }
+      Api.setSession(null); App.boot = null; App.rows = null; App.db = null; location.hash = '#login'; render();
+    };
     fr.querySelectorAll('.grp-h').forEach(function (b) {
       b.onclick = function () {
         var g = b.parentNode, f = folded(); g.classList.toggle('closed');
@@ -94,7 +104,7 @@ var App = { boot: null, user: null, rows: null, db: null };
     if (!Views[route] || route === 'login') { route = 'home'; param = ''; }
     var navRoute = route === 'student' ? 'students' : route;
     app.innerHTML = frame(navRoute, route === 'student');
-    wire();
+    wire(); Api.notify();
     var view = document.getElementById('view');
     try { await Views[route](view, decodeURIComponent(param)); }
     catch (e) { view.innerHTML = '<div class="panel"><p class="err">' + UI.esc(e.message) + '</p></div>'; }

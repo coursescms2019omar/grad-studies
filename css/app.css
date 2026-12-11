@@ -37,6 +37,12 @@ a{color:var(--pri)}
 .brand small{display:block;font-size:12.5px;color:var(--mute)}
 .topbar .menu{display:none;width:40px;height:40px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-s);place-items:center;cursor:pointer;flex:none}
 .tb-end{margin-inline-start:auto;display:flex;align-items:center;gap:14px}
+.saving{display:flex;align-items:center;gap:7px;font-size:13.5px;white-space:nowrap;padding:6px 12px;border-radius:var(--r-s);border:1px solid var(--line)}
+.saving.on{color:var(--pri);background:var(--pri-soft);border-color:transparent}
+.saving.ok{color:var(--ok);background:var(--ok-soft);border-color:transparent}
+.saving.off{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-inline-end-color:transparent;animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
 .today{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--mute);white-space:nowrap;padding:7px 12px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface-2)}
 .me{display:flex;align-items:center;gap:10px;padding-inline-start:14px;border-inline-start:1px solid var(--line)}
 .me .who{line-height:1.3;text-align:end}
@@ -98,6 +104,7 @@ h3{font-size:15.5px}
 .btn.ghost:hover{background:var(--pri-soft)}
 .btn.sm{min-height:34px;padding:4px 12px;font-size:13.5px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.saved,.btn.saved:disabled{opacity:1;background:var(--ok-soft);border-color:transparent;color:var(--ok)}
 label.f{display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:var(--ink-2)}
 input,select,textarea{border:1px solid var(--line-2);background:var(--surface);border-radius:var(--r-s);padding:7px 12px;font-size:14.5px;font-weight:400;min-height:40px;width:100%;transition:border-color .15s,box-shadow .15s;color:var(--ink)}
 input:hover,select:hover,textarea:hover{border-color:var(--faint)}
@@ -141,7 +148,9 @@ tr.click:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
 table.reg th,table.reg td{padding-inline:12px}
 table.reg td:not(:nth-child(5)){white-space:nowrap}
 table.res td{white-space:nowrap;padding-block:8px}
-table.res select{min-height:36px;width:112px;padding-block:4px}
+table.res select{min-height:36px;width:118px;padding-block:4px}
+table.res .who2{display:block;font-size:12.5px;color:var(--mute)}
+table.res td:last-child .btn{min-width:74px}
 
 /* ---------- remaining-time bar ---------- */
 .bar{position:relative;height:10px;border-radius:99px;background:#eceef3;overflow:hidden;min-width:170px}
@@ -278,8 +287,7 @@ table.res select{min-height:36px;width:112px;padding-block:4px}
 
 /* ---------- day/month/year date field ---------- */
 .dfield{position:relative;display:flex}
-.dfield input[data-dtext]{direction:ltr;text-align:right;padding-inline-end:44px;font-variant-numeric:tabular-nums}
-.dfield input[data-dtext]::placeholder{direction:rtl}
+.dfield input[data-dtext]{direction:rtl;text-align:right;padding-inline-end:44px;font-variant-numeric:tabular-nums}
 .dfield .dpick{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);width:34px;height:32px;border:0;border-radius:6px;background:transparent;color:var(--mute);display:grid;place-items:center;cursor:pointer}
 .dfield .dpick:hover{background:var(--pri-soft);color:var(--pri)}
 .dfield input[type=date]{position:absolute;inset-inline-end:4px;bottom:0;width:34px;height:2px;min-height:0;padding:0;border:0;opacity:0;pointer-events:none}

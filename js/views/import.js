@@ -57,12 +57,14 @@ Views.import = async function (el) {
     document.getElementById('i-prev').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   document.getElementById('i-go').onclick = async function () {
-    var good = preview.filter(function (p) { return p.level !== 'error'; }).map(function (p) { return p.data; });
+    var good = preview.filter(function (p) { return p.level !== 'error'; }).map(function (p) { return p.data; }), go = this;
+    UI.busy(go, true); go.innerHTML = '<i class="spin"></i>جاري استيراد ' + good.length + ' طالباً…';
     try {
       var out = await Api.call('importStudents', { rows: good });
       App.rows = null; UI.toast('استُورد ' + out.added.length + ' طالباً');
       el.querySelector('#i-prev').innerHTML = '<h2>تم الاستيراد</h2><p>أُضيف ' + out.added.length + ' طالباً. ' +
         '<a href="#students">افتح قائمة الطلبة</a> أو <a href="#courses">أدخل نتائج الكورسات لاحقاً</a>.</p>';
     } catch (x) { UI.toast(x.message, true); }
+    finally { UI.busy(go, false); }
   };
 };
