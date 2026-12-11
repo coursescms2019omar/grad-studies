@@ -94,7 +94,7 @@ var App = { boot: null, user: null, rows: null, db: null };
     var s = Api.session(), app = document.getElementById('app');
     document.getElementById('modal-root').innerHTML = '';
     if (!s) { App.user = null; return Views.login(app); }
-    App.user = s.user;
+    App.user = App.db ? App.Local.writerName(App.db) : s.user;
     try {
       if (!App.db) await App.loadSnapshot();
       App.boot = App.computeBoot();

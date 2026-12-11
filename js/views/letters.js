@@ -42,7 +42,8 @@ Views.letters = async function (el, id) {
     var s = cur.student, recipient = document.getElementById('l-rcp').value.trim() || t.default_recipient || '';
     if (Number(t.linked_step) === 4) { var rule = researchStepRules(s, cur.research).blockedStep4Reason; if (rule) throw new Error(rule); }
     status('جاري تجهيز «' + t.name + '»…');
-    var data = buildLetterData(s, cur.research, App.boot.settings, extras || {}, recipient, App.user, App.today());
+    // «اسم_الموظف» comes from the current data, so a name changed in the settings shows in the very next letter.
+    var data = buildLetterData(s, cur.research, App.boot.settings, extras || {}, recipient, App.Local.writerName(App.db), App.today());
     var buf = await Api.call('getTemplate', { letterType: t.name });
     var doc = new docxtemplater(prepareZip(new PizZip(buf), OLD_FIELD_ALIASES), { delimiters: { start: '«', end: '»' }, paragraphLoop: true, linebreaks: true, nullGetter: function () { return ''; } });
     doc.render(data);
