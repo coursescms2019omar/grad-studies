@@ -26,7 +26,6 @@ var DEMO_SYNONYMS = [['قيمة', 'spec_exact', 'بحث', 'بحتة'], ['قيم�
   ['قيمة', 'degree', 'الدكتوراه', 'دكتوراه'], ['قيمة', 'channel', 'القناة العامة', 'عامة'], ['قيمة', 'channel', 'النفقة الخاصة', 'خاصة'],
   ['قيمة', 'gender', 'انثى', 'أنثى'], ['عمود', 'name', 'اسم الطالب', ''], ['عمود', 'start_date', 'تاريخ المباشرة بالدراسة', '']]
   .map(function (r) { return { kind: r[0], field: r[1], alias: r[2], canonical: r[3] }; });
-var DEMO_USERS = [['عمر', '1234'], ['ميادة', '1111'], ['ايمان', '2222']];
 
 // [name, gender, mother, dept, degree, spec, channel, start (months from today), thesis language, scenario]
 var DEMO_SEED = [
@@ -70,7 +69,7 @@ function buildDemo(TODAY, stamp) {
   var db = { students: [], courses: [], exams: [], research: [], extensions: [], events: [], letters: [], audit: [],
     settings: DEMO_SETTINGS.map(function (r) { return Object.assign({}, r); }), lists: _DS.listsToRows(DEMO_LISTS),
     synonyms: DEMO_SYNONYMS.map(function (r) { return Object.assign({}, r); }), letter_types: DEMO_TYPES.map(function (t) { return Object.assign({}, t); }),
-    users: DEMO_USERS.map(function (u) { return { name: u[0], pin: u[1], state: 'فعّال', last_login: '' }; }),
+    users: [],
     recipients: DEMO_TYPES.map(function (t) { return { name: t.default_recipient, uses: 1 }; }) };
   var seq = {};
   DEMO_SEED.forEach(function (r, i) {

@@ -6,7 +6,7 @@ Views.settings = async function (el) {
     '<label class="f">كلمة المرور الحالية<input name="current" type="password" autocomplete="current-password"></label>' +
     '<label class="f">كلمة المرور الجديدة<input name="next" type="password" autocomplete="new-password"></label>' +
     '<label class="f">أعد كتابة كلمة المرور الجديدة<input name="again" type="password" autocomplete="new-password"></label>' +
-    '<p class="muted small" style="margin:0">4 أحرف على الأقل. كلما كانت أطول، ومن أرقام وحروف معاً، صارت أصعب على التخمين.</p>' +
+    '<p class="muted small" style="margin:0">8 أحرف على الأقل، تجمع حروفاً وأرقاماً. بعد التغيير يخرج كل من دخل بكلمة المرور القديمة.</p>' +
     '<p class="err" data-err role="alert"></p><div><button class="btn pri" type="submit">' + Icon('lock', 17) + 'حفظ كلمة المرور</button></div></form></section>' +
     '<section class="panel"><h2>الاسم في الكتب</h2><form id="wr" class="set-form" novalidate>' +
     '<label class="f">الاسم الذي يُكتب مكان «اسم_الموظف» في القوالب<input name="writer" value="' + UI.esc(writer) + '"></label>' +
@@ -18,10 +18,14 @@ Views.settings = async function (el) {
     var x = UI.formData(pw), err = pw.querySelector('[data-err]'), b = pw.querySelector('button[type=submit]');
     err.textContent = '';
     if (!x.current) return void (err.textContent = 'اكتب كلمة المرور الحالية');
-    if (String(x.next || '').length < 4) return void (err.textContent = 'كلمة المرور الجديدة يجب أن تكون 4 أحرف على الأقل');
+    if (String(x.next || '').length < 8) return void (err.textContent = 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل');
+    if (!strongPassword(x.next)) return void (err.textContent = 'كلمة المرور الجديدة يجب أن تجمع حروفاً وأرقاماً');
     if (x.next !== x.again) return void (err.textContent = 'كلمتا المرور الجديدتان غير متطابقتين');
     UI.busy(b, true);
-    try { await Api.call('changePassword', { current: x.current, next: x.next }); pw.reset(); UI.toast('تم تغيير كلمة المرور، استعملها في الدخول القادم'); }
+    try {
+      await Api.call('changePassword', { current: x.current, next: x.next }); pw.reset(); UI.toast('تم تغيير كلمة المرور، استعملها في الدخول القادم');
+      var ses = Api.session(); if (ses && ses.weak) { ses.weak = false; Api.setSession(ses); App.render(); }
+    }
     catch (y) { err.textContent = y.message; }
     finally { UI.busy(b, false); }
   };

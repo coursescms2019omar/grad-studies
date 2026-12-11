@@ -23,7 +23,7 @@ Views.login = async function (app) {
     go.disabled = true; go.hidden = true; prog.hidden = false;
     try {
       var s = await Api.call('login', { pin: pin.value });
-      Api.setSession({ token: s.token, user: s.user });
+      Api.setSession({ token: s.token, user: s.user, weak: !!s.weakPassword });
       App.boot = null; App.rows = null; App.user = s.user;
       App.useSnapshot(s.snapshot);
       if (location.hash === '#home') App.render(); else location.hash = '#home';

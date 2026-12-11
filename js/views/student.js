@@ -21,6 +21,8 @@ Views.student = async function (el, id) {
   var val = function (k, v) { return v ? (DATE_FIELDS.test(k) ? UI.fmt(v) : UI.esc(v)) : '<span class="muted">—</span>'; };
   var rules = researchStepRules(s, R), phd = s.degree === 'دكتوراه';
   var inCourses = ['مرحلة الكورسات', 'عائد بالاستمرارية'].indexOf(s.status) >= 0;
+  // Terminated by the program for failing the second round, and nothing recorded since: the result can still be corrected.
+  var lastEv = d.events[d.events.length - 1], autoFail = s.status === 'مرقّن قيده' && !!lastEv && lastEv.new_status === 'مرقّن قيده' && lastEv.reason === 'رسوب في الدور الثاني';
   var visible = STEPS.filter(function (st) { return rules.visibleSteps.indexOf(st[0]) >= 0; });
   var done = function (st) { return !!R[st[2][st[0] === 6 ? 2 : 0]] || (st[0] === 6 && !!R.defense_order); };
   var next = visible.filter(function (st) { return st[0] !== 2 && !done(st); })[0];
@@ -47,7 +49,8 @@ Views.student = async function (el, id) {
       '</div></section>' +
 
     '<section class="panel sec"><div class="panel-h"><h2>نتائج الكورسات</h2>' +
-    (inCourses || !d.courses.length ? '<button class="btn sm" id="b-course">' + Icon('plus', 16) + 'تسجيل نتيجة</button>' : '') + '</div>' +
+    (inCourses || !d.courses.length || autoFail ? '<button class="btn sm" id="b-course">' + Icon(autoFail ? 'edit' : 'plus', 16) + (autoFail ? 'تعديل النتيجة' : 'تسجيل نتيجة') + '</button>' : '') + '</div>' +
+    (autoFail ? '<p class="muted" style="font-size:13.5px;margin:0 0 12px">رُقّن قيده آلياً لرسوبه في الدور الثاني. إذا أُدخلت النتيجة خطأً، صحّحها من «تعديل النتيجة» فيعود إلى مرحلة الكورسات.</p>' : '') +
     (d.courses.length ? '<div class="info">' + d.courses.map(function (c) {
       var passed = c.course1 === 'ناجح' && c.course2 === 'ناجح';
       return '<div class="info-h">المحاولة ' + ordF(c.attempt) + '</div>' + box('الكورس الأول', res(c.course1)) + box('الكورس الثاني', res(c.course2)) +

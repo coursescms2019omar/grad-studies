@@ -101,15 +101,6 @@ function createActions() {
   }
 
   return {
-    listUsers: function (db) { return db.users.filter(function (u) { return u.state !== 'موقوف' && u.name; }).map(function (u) { return u.name; }); },
-    checkLogin: function (db, a, ctx) {
-      var u = db.users.filter(function (x) { return x.name === a.name; })[0];
-      if (!u || String(u.pin) !== String(a.pin)) throw new Error('الاسم أو الرمز غير صحيح');
-      if (u.state === 'موقوف') throw new Error('هذا الحساب موقوف، راجع مسؤول النظام');
-      u.last_login = ctx.stamp(); _audit(db, { user: u.name, stamp: ctx.stamp }, 'تسجيل دخول');
-      return u.name;
-    },
-    isActiveUser: function (db, name) { return db.users.some(function (u) { return u.name === name && u.state !== 'موقوف'; }); },
     // One shared password (checked by the host); the name written in letters and the log comes from the settings.
     writerName: function (db) { return _settings(db).writer_name || 'شعبة الدراسات العليا'; },
     setSetting: function (db, a, ctx) {
@@ -158,13 +149,21 @@ function createActions() {
         // Either course may be entered on its own; the other follows later. The second round comes after both, for those who must resit.
         if (!it.course1 && !it.course2) throw new Error(s.name + ': أدخل نتيجة كورس واحد على الأقل');
         if (it.round2 && !(it.course1 && it.course2 && (it.course1 === 'مكمل' || it.course2 === 'مكمل'))) throw new Error(s.name + ': الدور الثاني بعد إدخال الكورسين، وللمكملين فقط');
-        var old = db.courses.filter(function (c) { return c.student_id === s.id && Number(c.attempt) === att; })[0];
+        var old = db.courses.filter(function (c) { return c.student_id === s.id && Number(c.attempt) === att; })[0], wasFail = !!old && old.round2 === 'راسب';
         var rec = { student_id: s.id, attempt: att, course1: it.course1 || '', course2: it.course2 || '', round2: it.round2 || '', entered_at: ctx.stamp(), entered_by: ctx.user };
         if (old) Object.assign(old, rec); else db.courses.push(rec);
         if (rec.round2 === 'راسب' && s.status !== 'مرقّن قيده') {
           db.events.push({ student_id: s.id, prev_status: s.status, new_status: 'مرقّن قيده', reason: 'رسوب في الدور الثاني', order_no: '', order_date: '',
             postpone_type: '', postpone_months: 0, entered_at: ctx.stamp(), entered_by: ctx.user });
           s.status = 'مرقّن قيده';
+        }
+        // A «راسب» entered by mistake and then corrected: the automatic ترقين it caused is withdrawn (only if it is still
+        // the student's last status change; a ترقين recorded by hand stays).
+        if (wasFail && rec.round2 !== 'راسب' && s.status === 'مرقّن قيده') {
+          var evs = db.events.filter(function (e) { return e.student_id === s.id; }), last = evs[evs.length - 1];
+          if (last && last.new_status === 'مرقّن قيده' && last.reason === 'رسوب في الدور الثاني') {
+            db.events.splice(db.events.indexOf(last), 1); s.status = last.prev_status || 'مرحلة الكورسات';
+          }
         }
         _refresh(db, s, ctx); _audit(db, ctx, 'نتائج الكورسات', s.id, [rec.course1, rec.course2, rec.round2].filter(Boolean).join(' / '));
       });

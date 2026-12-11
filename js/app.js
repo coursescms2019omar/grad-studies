@@ -51,7 +51,7 @@ var App = { boot: null, user: null, rows: null, db: null };
   var NAMES = {}; NAV.forEach(function (n) { NAMES[n[0]] = n; });
   var folded = function () { try { return JSON.parse(localStorage.getItem('gs_nav_folded') || '{}'); } catch (e) { return {}; } };
   function frame(route, isStudent) {
-    var rows = App.rows || [];
+    var rows = App.rows || [], ses = Api.session(), weak = !APP_CONFIG.DEMO && !!(ses && ses.weak);
     var urgent = rows.filter(function (r) { return r.timeline.color === 'red' || r.timeline.color === 'expired'; }).length;
     var inCourses = rows.filter(function (r) { return r.student.status === 'مرحلة الكورسات' || r.student.status === 'عائد بالاستمرارية'; }).length;
     var cnt = { home: urgent ? '<span class="cnt hot" title="أقل من 3 أشهر أو انتهت">' + urgent + '</span>' : '',
@@ -68,7 +68,9 @@ var App = { boot: null, user: null, rows: null, db: null };
           g[2].map(function (r) { var n = NAMES[r];
             return '<a class="nv' + (route === r ? ' on' : '') + '" href="#' + r + '"' + (route === r ? ' aria-current="page"' : '') + '>' + Icon(n[2], 19) + '<span>' + n[1] + '</span>' + (cnt[r] || '') + '</a>'; }).join('') + '</div></div>'; }).join('') +
       '<div class="side-foot"><div class="credit">designed by OMAR INAAM</div></div></aside>' +
-      '<div class="veil-nav" id="veil-nav"></div><main><nav class="crumbs" aria-label="المسار">' + crumb + '</nav><div id="view"></div></main></div>';
+      '<div class="veil-nav" id="veil-nav"></div><main>' + (weak && route !== 'settings' ? '<div class="weak-pass" role="alert">' + Icon('alert', 18) +
+      '<span>كلمة المرور ما زالت الافتراضية أو قصيرة يسهل تخمينها، وعنوان النظام عام على الإنترنت. <a href="#settings">غيّرها من الإعدادات</a></span></div>' : '') +
+      '<nav class="crumbs" aria-label="المسار">' + crumb + '</nav><div id="view"></div></main></div>';
   }
 
   function wire() {

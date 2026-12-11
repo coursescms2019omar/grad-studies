@@ -62,4 +62,7 @@ function applyEvent(student, ev) {
   return { patch: { status: s }, postpone_months: 0 };
 }
 
-if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows };
+// The shared password: at least 8 characters, letters and digits together, because the system's address is public.
+function strongPassword(p) { p = String(p || ''); return p.length >= 8 && /\d/.test(p) && /[^\d\s]/.test(p); }
+
+if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword };
