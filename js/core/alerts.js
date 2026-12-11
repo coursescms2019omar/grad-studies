@@ -21,4 +21,17 @@ function computeAlerts(rows, todayIso) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { computeAlerts };
+// The three-months report: students still in a tracked stage whose term ends within `months` months of today
+// (the last day included), nearest first; and, apart, those whose term has already ended.
+function nearEndReport(rows, todayIso, months) {
+  var add = (typeof require !== 'undefined' && typeof module !== 'undefined') ? require('./dates.js').addMonths : addMonths;
+  var limit = add(todayIso, months), soon = [], ended = [];
+  rows.forEach(function (r) {
+    var e = r.timeline && r.timeline.currentEnd;
+    if (!e || _TRACKED.indexOf(r.student.status) < 0 || e > limit) return;
+    (e < todayIso ? ended : soon).push(r);
+  });
+  var byEnd = function (a, b) { return String(a.timeline.currentEnd).localeCompare(String(b.timeline.currentEnd)); };
+  return { soon: soon.sort(byEnd), ended: ended.sort(byEnd) };
+}
+if (typeof module !== 'undefined') module.exports = { computeAlerts, nearEndReport };

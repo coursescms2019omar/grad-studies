@@ -2,7 +2,7 @@
 var App = { boot: null, user: null, rows: null, db: null };
 (function () {
   var NAV = [['home', 'الرئيسية', 'home'], ['students', 'الطلبة', 'users'], ['courses', 'إدخال النتائج', 'check'],
-    ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout']];
+    ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout'], ['report', 'الأشهر الثلاثة', 'hourglass']];
   App.title = function (sheet, key) { var c = SCHEMA.sheets[sheet].columns.filter(function (x) { return x[0] === key; })[0]; return c ? c[1] : key; };
   App.today = function () { return App.boot ? App.boot.today || todayBaghdad(new Date()) : todayBaghdad(new Date()); };
   // The browser keeps a copy of the data (App.db): loaded once at login, merged after each save,
@@ -46,7 +46,7 @@ var App = { boot: null, user: null, rows: null, db: null };
   App.go = function (hash) { if (location.hash === '#' + hash) render(); else location.hash = '#' + hash; };
 
   // Navigation in groups, like the ministry system: a group title that folds, items with count badges.
-  var GROUPS = [['work', 'العمل اليومي', ['home', 'students', 'courses', 'add']], ['books', 'الإدخال والكتب', ['import', 'letters', 'templates']]];
+  var GROUPS = [['work', 'العمل اليومي', ['home', 'students', 'courses', 'add']], ['books', 'الإدخال والكتب', ['import', 'letters', 'templates']], ['reports', 'التقارير', ['report']]];
   var GROUP_OF = {}; GROUPS.forEach(function (g) { g[2].forEach(function (r) { GROUP_OF[r] = g[1]; }); });
   var NAMES = {}; NAV.forEach(function (n) { NAMES[n[0]] = n; });
   var folded = function () { try { return JSON.parse(localStorage.getItem('gs_nav_folded') || '{}'); } catch (e) { return {}; } };
@@ -55,7 +55,7 @@ var App = { boot: null, user: null, rows: null, db: null };
     var urgent = rows.filter(function (r) { return r.timeline.color === 'red' || r.timeline.color === 'expired'; }).length;
     var inCourses = rows.filter(function (r) { return r.student.status === 'مرحلة الكورسات' || r.student.status === 'عائد بالاستمرارية'; }).length;
     var cnt = { home: urgent ? '<span class="cnt hot" title="أقل من 3 أشهر أو انتهت">' + urgent + '</span>' : '',
-      students: '<span class="cnt">' + rows.length + '</span>', courses: inCourses ? '<span class="cnt">' + inCourses + '</span>' : '' };
+      students: '<span class="cnt">' + rows.length + '</span>', report: (function () { var r = nearEndReport(rows, App.today(), 3), n = r.soon.length + r.ended.length; return n ? '<span class="cnt hot" title="3 أشهر فأقل أو انتهت">' + n + '</span>' : ''; })(), courses: inCourses ? '<span class="cnt">' + inCourses + '</span>' : '' };
     var fold = folded();
     var crumb = isStudent ? '<a href="#students">الطلبة</a>' + Icon('chevl', 14) + '<span>صفحة الطالب</span>'
       : '<span>' + (GROUP_OF[route] || '') + '</span>' + Icon('chevl', 14) + '<span>' + ((NAMES[route] || [])[1] || '') + '</span>';
