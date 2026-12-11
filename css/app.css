@@ -287,7 +287,11 @@ table.rep tr{break-inside:avoid}
 .info .it>div .muted{color:var(--faint)}
 .info .it.wide{grid-column:1/-1}
 @media(max-width:1100px){.info{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:380px){.info{grid-template-columns:1fr}}
+.info.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.info .it>small.to{color:var(--mute);font-size:13.5px}
+.rv.ok{color:var(--ok)}.rv.warn{color:var(--warn)}.rv.bad{color:var(--bad)}
+.stu .panel>h2,.stu .panel-h h2{font-size:19px}
+@media(max-width:380px){.info,.info.c2{grid-template-columns:1fr}}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px 18px;font-size:14.5px}
 .kv div span{color:var(--mute);font-size:12.5px;display:block}
 .timeline{list-style:none;padding:0;margin:0}

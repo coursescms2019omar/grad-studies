@@ -28,7 +28,7 @@ Views.student = async function (el, id) {
   var statusOpts = s.status === 'مؤجل' ? ['عودة من التأجيل'] : s.status === 'مرقّن قيده' ? ['عائد بالاستمرارية'] :
     ['مؤجل', 'مرقّن قيده', 'منسحب', 'منقول'];
 
-  el.innerHTML =
+  el.innerHTML = '<div class="stu">' +
     '<div class="hero"><section class="panel"><div class="who-card"><span class="who-ic" aria-hidden="true">' + Icon('cap', 44) + '</span><div style="flex:1">' +
     '<h1>' + UI.esc(s.name) + '</h1>' +
     '<div class="meta">' + UI.pill(s.status) + [s.degree, s.dept, s.spec_exact !== s.dept ? s.spec_exact : '', s.channel ? 'قناة ' + s.channel : ''].filter(Boolean).map(function (x) {
@@ -48,14 +48,16 @@ Views.student = async function (el, id) {
 
     '<section class="panel sec"><div class="panel-h"><h2>نتائج الكورسات</h2>' +
     (inCourses || !d.courses.length ? '<button class="btn sm" id="b-course">' + Icon('plus', 16) + 'تسجيل نتيجة</button>' : '') + '</div>' +
-    (d.courses.length ? '<table><thead><tr><th>المحاولة</th><th>الكورس الأول</th><th>الكورس الثاني</th><th>الدور الثاني</th></tr></thead><tbody>' +
-      d.courses.map(function (c) { return '<tr><td>' + c.attempt + '</td><td>' + res(c.course1) + '</td><td>' + res(c.course2) + '</td><td>' + res(c.round2) + '</td></tr>'; }).join('') + '</tbody></table>'
+    (d.courses.length ? '<div class="info">' + d.courses.map(function (c) {
+      var passed = c.course1 === 'ناجح' && c.course2 === 'ناجح';
+      return '<div class="info-h">المحاولة ' + ordF(c.attempt) + '</div>' + box('الكورس الأول', res(c.course1)) + box('الكورس الثاني', res(c.course2)) +
+        box('الدور الثاني', c.round2 ? res(c.round2) : '<span class="muted">' + (passed ? 'لا يحتاج' : '—') + '</span>'); }).join('') + '</div>'
       : '<p class="empty">لم تُسجّل نتائج بعد.</p>') +
     (s.continuity === 'نعم' ? '<p class="muted" style="font-size:13.5px">عاد بالاستمرارية بالأمر ' + UI.esc(s.continuity_order || '') + ' في ' + UI.fmt(s.continuity_order_date) + ' — يجب أن يأخذ تمديداً.</p>' : '') +
     (phd ? '<div class="sec"><div class="panel-h"><h2>الامتحان الشامل</h2>' +
       (s.status === 'الامتحان الشامل' ? '<button class="btn sm" id="b-exam">' + Icon('plus', 16) + 'تسجيل امتحان</button>' : '') + '</div>' +
-      (d.exams.length ? '<table><thead><tr><th>المحاولة</th><th>التاريخ</th><th>النتيجة</th></tr></thead><tbody>' + d.exams.map(function (x) {
-        return '<tr><td>' + x.attempt + '</td><td class="num">' + UI.fmt(x.exam_date) + '</td><td>' + res(x.result) + '</td></tr>'; }).join('') + '</tbody></table>'
+      (d.exams.length ? '<div class="info">' + d.exams.map(function (x) {
+        return '<div class="info-h">المحاولة ' + ordF(x.attempt) + '</div>' + box('تاريخ الامتحان', '<span class="num">' + UI.fmt(x.exam_date) + '</span>') + box('النتيجة', res(x.result)); }).join('') + '</div>'
         : '<p class="empty">بعد اجتياز الكورسات وقبل البحث. الراسب يعيده ولا يُرقَّن.</p>') + '</div>' : '') +
     '</section>' +
 
@@ -73,20 +75,28 @@ Views.student = async function (el, id) {
 
     '<div class="grid2 sec">' +
     '<section class="panel"><div class="panel-h"><h2>التمديدات</h2><button class="btn sm" id="b-ext">' + Icon('plus', 16) + 'تمديد</button></div>' +
-    (d.extensions.length ? '<table><thead><tr><th>#</th><th>المدة</th><th>من</th><th>إلى</th><th>الأمر</th></tr></thead><tbody>' + d.extensions.map(function (x) {
-      return '<tr><td>' + x.seq + '</td><td>' + UI.months(x.months) + (x.minister_exception === 'نعم' ? ' <span class="pill bad">استثناء</span>' : '') + '</td><td class="num">' + UI.fmt(x.from_date) +
-        '</td><td class="num">' + UI.fmt(x.to_date) + '</td><td class="num">' + UI.esc(x.order_no || '—') + '</td></tr>'; }).join('') + '</tbody></table>'
+    (d.extensions.length ? '<div class="info c2">' + d.extensions.map(function (x) {
+      return '<div class="info-h">التمديد ' + ordM(x.seq) + '</div>' + box('المدة', UI.months(x.months) + (x.minister_exception === 'نعم' ? ' <span class="pill bad">استثناء وزاري</span>' : '')) +
+        box('رقم الأمر', x.order_no ? '<span class="num">' + UI.esc(x.order_no) + '</span>' : '<span class="muted">—</span>') +
+        box('من', '<span class="num">' + UI.fmt(x.from_date) + '</span>') + box('إلى', '<span class="num">' + UI.fmt(x.to_date) + '</span>'); }).join('') + '</div>'
       : '<p class="empty">لا تمديدات. التمديد 3 أو 6 أو 12 شهراً ويبدأ من نهاية المدة الحالية.</p>') + '</section>' +
-    '<section class="panel"><h2>سجل الحالة</h2>' + (d.events.length ? '<ul class="timeline">' + d.events.map(function (e) {
-      return '<li>' + UI.esc(e.new_status) + (e.postpone_type ? ' (' + UI.esc(e.postpone_type) + ' — ' + UI.months(e.postpone_months) + ')' : '') +
-        '<br><span class="muted">' + UI.esc([e.reason, e.order_no ? 'أمر ' + e.order_no : '', UI.fmt(e.order_date || String(e.entered_at).slice(0, 10)), e.entered_by].filter(function (x) { return x && x !== '—'; }).join('، ')) + '</span></li>'; }).join('') + '</ul>'
-      : '<p class="empty">لا تغييرات يدوية على الحالة.</p>') + '</section></div>' +
+    '<section class="panel"><h2>تغييرات الحالة</h2>' + (d.events.length ? '<div class="info c2">' + d.events.map(function (e) {
+      return '<div class="info-h">' + UI.esc(e.new_status) + '</div>' + box('التاريخ', '<span class="num">' + UI.fmt(e.order_date || String(e.entered_at).slice(0, 10)) + '</span>') +
+        box('رقم الأمر', e.order_no ? '<span class="num">' + UI.esc(e.order_no) + '</span>' : '<span class="muted">—</span>') +
+        (e.postpone_type ? box('نوع التأجيل', UI.esc(e.postpone_type)) + box('مدة التأجيل', +e.postpone_months ? UI.months(e.postpone_months) : '<span class="muted">—</span>') : '') +
+        (e.reason ? box('السبب', UI.esc(e.reason), true) : ''); }).join('') + '</div>'
+      : '<p class="empty">لم يُسجَّل تأجيل أو انسحاب أو نقل أو ترقين أو عودة بالاستمرارية.</p>') + '</section></div>' +
 
-    '<section class="panel sec"><h2>الكتب الصادرة</h2>' + (d.letters.length ? '<div class="scroll"><table class="stack"><thead><tr><th>النوع</th><th>الجهة</th><th>تاريخ الإصدار</th></tr></thead><tbody>' +
-      d.letters.map(function (l) { return '<tr><td>' + UI.esc(l.letter_type) + '</td><td>' + UI.esc(l.recipient) + '</td><td class="num">' + UI.fmt(l.issued_at) + '</td></tr>'; }).join('') + '</tbody></table></div>'
-      : '<p class="empty">لم يصدر له كتاب بعد.</p>') + '</section>';
+    '<section class="panel sec"><h2>الكتب الصادرة</h2>' + (d.letters.length ? '<div class="info">' + d.letters.slice().reverse().map(function (l) {
+      return '<div class="it"><span class="num">' + UI.fmt(l.issued_at) + '</span><div>' + UI.esc(l.letter_type) + '</div>' +
+        (l.recipient ? '<small class="to">إلى: ' + UI.esc(l.recipient) + '</small>' : '') + '</div>'; }).join('') + '</div>'
+      : '<p class="empty">لم يصدر له كتاب بعد.</p>') + '</section></div>';
 
-  function res(v) { return v ? '<span class="pill ' + (v === 'ناجح' ? 'ok' : v === 'مكمل' ? 'warn' : 'bad') + '">' + UI.esc(v) + '</span>' : '<span class="muted">—</span>'; }
+  function box(label, html, wide) { return '<div class="it' + (wide ? ' wide' : '') + '"><span>' + label + '</span><div>' + html + '</div></div>'; }
+  function ordF(n) { return ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة'][n - 1] || n; }
+  function ordM(n) { return ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'][n - 1] || n; }
+  // A result in its own colour: passed green, resit orange, failed red.
+  function res(v) { return v ? '<span class="rv ' + (v === 'ناجح' ? 'ok' : v === 'مكمل' ? 'warn' : 'bad') + '">' + UI.esc(v) + '</span>' : '<span class="muted">—</span>'; }
   var reload = function (msg) { UI.toast(msg); App.rows = null; Views.student(el, id); };
   var field = function (k, sheet, v, type) {
     var title = App.title(sheet, k), L = App.boot.lists, opts = { gender: L.gender, dept: L.dept, degree: L.degree, channel: L.channel, thesis_lang: L.thesis_lang }[k];

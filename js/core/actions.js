@@ -112,7 +112,6 @@ function createActions() {
     isActiveUser: function (db, name) { return db.users.some(function (u) { return u.name === name && u.state !== 'موقوف'; }); },
     // One shared password (checked by the host); the name written in letters and the log comes from the settings.
     writerName: function (db) { return _settings(db).writer_name || 'شعبة الدراسات العليا'; },
-    loginAudit: function (db, a, ctx) { _audit(db, ctx, 'تسجيل دخول'); return true; },
     setSetting: function (db, a, ctx) {
       if (['writer_name'].indexOf(a.key) < 0) throw new Error('لا يمكن تغيير هذا الإعداد من هنا');
       var v = String(a.value == null ? '' : a.value).trim(), row = db.settings.filter(function (r) { return r.key === a.key; })[0];
