@@ -1,0 +1,35 @@
+// Settings: the unit's one password (kept on the server only) and the name written in letters for «اسم_الموظف».
+Views.settings = async function (el) {
+  var writer = App.Local.writerName(App.db);
+  el.innerHTML = '<div class="ph"><div><h1>الإعدادات</h1></div></div><div class="grid2">' +
+    '<section class="panel"><h2>تغيير كلمة المرور</h2><form id="pw" class="set-form" novalidate>' +
+    '<label class="f">كلمة المرور الحالية<input name="current" type="password" autocomplete="current-password"></label>' +
+    '<label class="f">كلمة المرور الجديدة<input name="next" type="password" autocomplete="new-password"></label>' +
+    '<label class="f">أعد كتابة كلمة المرور الجديدة<input name="again" type="password" autocomplete="new-password"></label>' +
+    '<p class="muted small" style="margin:0">4 أحرف على الأقل. كلما كانت أطول، ومن أرقام وحروف معاً، صارت أصعب على التخمين.</p>' +
+    '<p class="err" data-err role="alert"></p><div><button class="btn pri" type="submit">' + Icon('lock', 17) + 'حفظ كلمة المرور</button></div></form></section>' +
+    '<section class="panel"><h2>الاسم في الكتب</h2><form id="wr" class="set-form" novalidate>' +
+    '<label class="f">الاسم الذي يُكتب مكان «اسم_الموظف» في القوالب<input name="writer" value="' + UI.esc(writer) + '"></label>' +
+    '<p class="muted small" style="margin:0">يظهر في سطر أسفل الكتاب وفي سجل العمليات.</p>' +
+    '<div><button class="btn pri" type="submit">' + Icon('check', 17) + 'حفظ الاسم</button></div></form></section></div>';
+  var pw = document.getElementById('pw');
+  pw.onsubmit = async function (e) {
+    e.preventDefault();
+    var x = UI.formData(pw), err = pw.querySelector('[data-err]'), b = pw.querySelector('button[type=submit]');
+    err.textContent = '';
+    if (!x.current) return void (err.textContent = 'اكتب كلمة المرور الحالية');
+    if (String(x.next || '').length < 4) return void (err.textContent = 'كلمة المرور الجديدة يجب أن تكون 4 أحرف على الأقل');
+    if (x.next !== x.again) return void (err.textContent = 'كلمتا المرور الجديدتان غير متطابقتين');
+    UI.busy(b, true);
+    try { await Api.call('changePassword', { current: x.current, next: x.next }); pw.reset(); UI.toast('تم تغيير كلمة المرور، استعملها في الدخول القادم'); }
+    catch (y) { err.textContent = y.message; }
+    finally { UI.busy(b, false); }
+  };
+  var wr = document.getElementById('wr');
+  wr.onsubmit = async function (e) {
+    e.preventDefault();
+    var v = String(UI.formData(wr).writer || '').trim();
+    try { await Api.call('setSetting', { key: 'writer_name', value: v }); App.user = App.Local.writerName(App.db); UI.toast('حُفظ الاسم'); }
+    catch (y) { UI.toast(y.message, true); }
+  };
+};

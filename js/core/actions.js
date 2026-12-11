@@ -61,7 +61,7 @@ function _studentRecords(db, id) {
 
 // What a save sends back so the browser copy stays equal to the sheet.
 function freshFor(db, action, a, result) {
-  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, setTemplateTags: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1 };
+  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, setTemplateTags: 1, setSetting: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1 };
   if (bulk[action]) return { snapshot: { data: _pick(db, DATA_SHEETS), config: _pick(db, CONFIG_SHEETS) } };
   var ids = [];
   var add = function (id) { if (id && ids.indexOf(id) < 0 && db.students.some(function (s) { return s.id === id; })) ids.push(id); };
@@ -110,6 +110,16 @@ function createActions() {
       return u.name;
     },
     isActiveUser: function (db, name) { return db.users.some(function (u) { return u.name === name && u.state !== 'موقوف'; }); },
+    // One shared password (checked by the host); the name written in letters and the log comes from the settings.
+    writerName: function (db) { return _settings(db).writer_name || 'شعبة الدراسات العليا'; },
+    loginAudit: function (db, a, ctx) { _audit(db, ctx, 'تسجيل دخول'); return true; },
+    setSetting: function (db, a, ctx) {
+      if (['writer_name'].indexOf(a.key) < 0) throw new Error('لا يمكن تغيير هذا الإعداد من هنا');
+      var v = String(a.value == null ? '' : a.value).trim(), row = db.settings.filter(function (r) { return r.key === a.key; })[0];
+      if (row) row.value = v; else db.settings.push({ key: a.key, value: v });
+      _audit(db, ctx, 'تعديل إعداد', '', a.key + ' = ' + v);
+      return { key: a.key, value: v };
+    },
     bootstrap: function (db, a, ctx) {
       return { settings: _settings(db), lists: _ACT.listsFromRows(db.lists), synonyms: db.synonyms,
         letterTypes: db.letter_types.filter(function (t) { return t.name; }), recipients: db.recipients, today: ctx.today, demoCount: _demoIds(db).length };

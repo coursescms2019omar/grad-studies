@@ -23,7 +23,7 @@ var UI = (function () {
     var wrap = document.createElement('span'), t = document.createElement('input'), b = document.createElement('button');
     wrap.className = 'dfield'; n.parentNode.insertBefore(wrap, n);
     t.type = 'text'; t.setAttribute('data-dtext', ''); t.inputMode = 'numeric'; t.placeholder = 'يوم/شهر/سنة'; t.autocomplete = 'off'; t.maxLength = 12; t.dir = 'rtl';
-    var lab = n.closest('label'); t.setAttribute('aria-label', ((lab && lab.firstChild && lab.firstChild.textContent) || 'التاريخ').trim() + '، يوم/شهر/سنة');
+    var lab = n.closest('label'); t.setAttribute('aria-label', ((lab && lab.firstChild && lab.firstChild.textContent) || 'التاريخ').replace(/\*/g, '').trim() + '، يوم/شهر/سنة');
     b.type = 'button'; b.className = 'dpick'; b.title = 'اختر من التقويم'; b.setAttribute('aria-label', 'اختر من التقويم'); b.innerHTML = Icon('calendar', 17);
     wrap.appendChild(t); wrap.appendChild(b); wrap.appendChild(n);
     n.tabIndex = -1; n.setAttribute('aria-hidden', 'true');

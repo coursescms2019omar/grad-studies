@@ -82,8 +82,8 @@ Views.student = async function (el, id) {
         '<br><span class="muted">' + UI.esc([e.reason, e.order_no ? 'أمر ' + e.order_no : '', UI.fmt(e.order_date || String(e.entered_at).slice(0, 10)), e.entered_by].filter(function (x) { return x && x !== '—'; }).join('، ')) + '</span></li>'; }).join('') + '</ul>'
       : '<p class="empty">لا تغييرات يدوية على الحالة.</p>') + '</section></div>' +
 
-    '<section class="panel sec"><h2>الكتب الصادرة</h2>' + (d.letters.length ? '<div class="scroll"><table class="stack"><thead><tr><th>النوع</th><th>الجهة</th><th>تاريخ الإصدار</th><th>أصدره</th></tr></thead><tbody>' +
-      d.letters.map(function (l) { return '<tr><td>' + UI.esc(l.letter_type) + '</td><td>' + UI.esc(l.recipient) + '</td><td class="num">' + UI.fmt(l.issued_at) + '</td><td>' + UI.esc(l.issued_by) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+    '<section class="panel sec"><h2>الكتب الصادرة</h2>' + (d.letters.length ? '<div class="scroll"><table class="stack"><thead><tr><th>النوع</th><th>الجهة</th><th>تاريخ الإصدار</th></tr></thead><tbody>' +
+      d.letters.map(function (l) { return '<tr><td>' + UI.esc(l.letter_type) + '</td><td>' + UI.esc(l.recipient) + '</td><td class="num">' + UI.fmt(l.issued_at) + '</td></tr>'; }).join('') + '</tbody></table></div>'
       : '<p class="empty">لم يصدر له كتاب بعد.</p>') + '</section>';
 
   function res(v) { return v ? '<span class="pill ' + (v === 'ناجح' ? 'ok' : v === 'مكمل' ? 'warn' : 'bad') + '">' + UI.esc(v) + '</span>' : '<span class="muted">—</span>'; }

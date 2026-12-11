@@ -2,13 +2,13 @@
 var App = { boot: null, user: null, rows: null, db: null };
 (function () {
   var NAV = [['home', 'الرئيسية', 'home'], ['students', 'الطلبة', 'users'], ['courses', 'إدخال النتائج', 'check'],
-    ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout'], ['report', 'الأشهر الثلاثة', 'hourglass']];
+    ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout'], ['report', 'الأشهر الثلاثة', 'hourglass'], ['settings', 'الإعدادات', 'lock']];
   App.title = function (sheet, key) { var c = SCHEMA.sheets[sheet].columns.filter(function (x) { return x[0] === key; })[0]; return c ? c[1] : key; };
   App.today = function () { return App.boot ? App.boot.today || todayBaghdad(new Date()) : todayBaghdad(new Date()); };
   // The browser keeps a copy of the data (App.db): loaded once at login, merged after each save,
   // and refreshed in the background so colleagues' changes show up. Screens read it with no waiting.
   App.Local = createActions();
-  App.ctx = function () { return { user: App.user, today: todayBaghdad(new Date()), stamp: function () { return new Date().toISOString(); } }; };
+  App.ctx = function () { return { user: App.db ? App.Local.writerName(App.db) : '', today: todayBaghdad(new Date()), stamp: function () { return new Date().toISOString(); } }; };
   App.readLocal = function (action, data) { return JSON.parse(JSON.stringify(App.Local[action](App.db, data, App.ctx()))); };
   App.computeBoot = function () { return Object.assign(App.Local.bootstrap(App.db, {}, App.ctx()), { demo: !!APP_CONFIG.DEMO }); };
   App.loadSnapshot = async function (background) {
@@ -46,7 +46,7 @@ var App = { boot: null, user: null, rows: null, db: null };
   App.go = function (hash) { if (location.hash === '#' + hash) render(); else location.hash = '#' + hash; };
 
   // Navigation in groups, like the ministry system: a group title that folds, items with count badges.
-  var GROUPS = [['work', 'العمل اليومي', ['home', 'students', 'courses', 'add']], ['books', 'الإدخال والكتب', ['import', 'letters', 'templates']], ['reports', 'التقارير', ['report']]];
+  var GROUPS = [['work', 'العمل اليومي', ['home', 'students', 'courses', 'add']], ['books', 'الإدخال والكتب', ['import', 'letters', 'templates']], ['reports', 'التقارير', ['report']], ['sys', 'النظام', ['settings']]];
   var GROUP_OF = {}; GROUPS.forEach(function (g) { g[2].forEach(function (r) { GROUP_OF[r] = g[1]; }); });
   var NAMES = {}; NAV.forEach(function (n) { NAMES[n[0]] = n; });
   var folded = function () { try { return JSON.parse(localStorage.getItem('gs_nav_folded') || '{}'); } catch (e) { return {}; } };
@@ -62,8 +62,7 @@ var App = { boot: null, user: null, rows: null, db: null };
     return '<div class="shell" id="frame"><header class="topbar"><button class="menu" id="menu" aria-label="القائمة">' + Icon('menu', 20) + '</button>' +
       '<a class="brand" href="#home"><img src="img/csm-logo.jpg" alt="شعار كلية علوم الحاسوب والرياضيات"><div><b>نظام الدراسات العليا</b><small>كلية علوم الحاسوب والرياضيات</small></div></a>' +
       '<div class="tb-end"><span id="saving" class="saving" role="status" hidden></span><span class="today" title="تاريخ اليوم">' + Icon('calendar', 16) + '<span class="num">' + UI.fmt(App.today()) + '</span></span>' +
-      '<div class="me"><span class="me-ic" aria-hidden="true">' + Icon('user', 26) + '</span><div class="who"><b>' + UI.esc(App.user) + '</b></div>' +
-      '<button class="icon-btn" id="logout" title="تسجيل الخروج" aria-label="تسجيل الخروج">' + Icon('logout', 19) + '</button></div></div></header>' +
+      '<div class="me"><button class="btn ghost sm" id="logout" title="تسجيل الخروج">' + Icon('logout', 18) + 'خروج</button></div></div></header>' +
       '<aside class="side-nav" aria-label="القائمة">' + GROUPS.map(function (g) {
         return '<div class="grp' + (fold[g[0]] ? ' closed' : '') + '" data-g="' + g[0] + '"><button class="grp-h" type="button" aria-expanded="' + !fold[g[0]] + '"><span>' + g[1] + '</span>' + Icon('chev', 17) + '</button><div class="grp-b">' +
           g[2].map(function (r) { var n = NAMES[r];

@@ -11,7 +11,7 @@ var Api = (function () {
   var LOCAL_READS = { bootstrap: 1, listStudents: 1, getStudent: 1, courseSheet: 1, startup: 1 };
   var INSTANT = { updateStudent: 'تعديل البيانات', saveCourses: 'نتائج الكورسات', saveExam: 'الامتحان الشامل', saveResearch: 'مرحلة البحث',
     addExtension: 'التمديد', addEvent: 'تغيير الحالة', logLetter: 'تسجيل الكتاب', setLetterNo: 'رقم الكتاب', updateLetterType: 'إعدادات الكتاب',
-    setTemplateTags: 'حقول القوالب', createStudent: 'إضافة الطالب' };
+    setTemplateTags: 'حقول القوالب', createStudent: 'إضافة الطالب', setSetting: 'الإعدادات' };
   function session() { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null') || mem; } catch (e) { return mem; } }
   function setSession(s) { mem = s || null; try { if (s) sessionStorage.setItem(KEY, JSON.stringify(s)); else sessionStorage.removeItem(KEY); } catch (e) {} }
   function b64ToBuf(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
