@@ -23,7 +23,7 @@ Views.letters = async function (el, id) {
     status('جاري تحميل بيانات الطالب…');
     cur = await Api.call('getStudent', { id: sid });
     var s = cur.student;
-    document.getElementById('l-card').innerHTML = '<div class="who-card"><span class="avatar">' + UI.esc(s.name.charAt(0)) + '</span><div><div class="chosen">' + UI.esc(s.name) + '</div>' +
+    document.getElementById('l-card').innerHTML = '<div class="who-card"><span class="who-ic" aria-hidden="true">' + Icon('cap', 40) + '</span><div><div class="chosen">' + UI.esc(s.name) + '</div>' +
       '<p class="muted" style="margin:4px 0 8px">' + UI.esc([s.degree, s.dept, s.spec_exact !== s.dept ? s.spec_exact : '', 'قبول ' + (s.admit_year || '—')].filter(Boolean).join('، ')) + '</p>' +
       '<div class="row">' + UI.pill(s.status) + (s.gender ? '<span class="pill">' + UI.esc(s.gender) + '</span>' : '<span class="pill bad">الجنس غير مسجل — لا يمكن إصدار كتاب</span>') +
       '<a href="#student-' + encodeURIComponent(s.id) + '" style="font-size:14px">صفحة الطالب</a></div></div></div>';
@@ -36,7 +36,7 @@ Views.letters = async function (el, id) {
     var L = cur.letters.slice().reverse().slice(0, 5);
     document.getElementById('l-hist').innerHTML = L.length ? '<h2 style="margin:22px 0 6px;font-size:16px">آخر الكتب لهذا الطالب</h2><ul class="timeline">' +
       L.map(function (l) { return '<li style="padding:6px 0;border-top:1px solid var(--line);font-size:14px;display:flex;justify-content:space-between;gap:8px"><span>' + UI.esc(l.letter_type) +
-        ' <span class="muted">— ' + UI.esc(l.recipient) + '</span></span><span class="num muted">' + (l.letter_no ? UI.esc(l.letter_no) : 'بلا رقم بعد') + '، ' + UI.fmt(l.issued_at) + '</span></li>'; }).join('') + '</ul>' : '';
+        ' <span class="muted">— ' + UI.esc(l.recipient) + '</span></span><span class="num muted">' + UI.fmt(l.issued_at) + '</span></li>'; }).join('') + '</ul>' : '';
   }
   async function issue(t, extras) {
     var s = cur.student, recipient = document.getElementById('l-rcp').value.trim() || t.default_recipient || '';
@@ -52,7 +52,7 @@ Views.letters = async function (el, id) {
     // The letter is recorded at once here and reaches the sheet in the background (retried if the connection drops).
     await Api.call('logLetter', { student_id: s.id, letter_type: t.name, recipient: recipient, extras: extras || {} });
     cur.letters.push({ id: '', letter_type: t.name, recipient: recipient, issued_at: new Date().toISOString(), letter_no: '' }); hist();
-    status('✓ صدر «' + t.name + '» لـ ' + s.name + ' — افتح الملف، وسجّل رقم الكتاب في صفحة الطالب بعد ترقيمه في الصادرة');
+    status('✓ صدر «' + t.name + '» لـ ' + s.name + ' — افتح الملف من مجلد التنزيلات');
   }
   el.querySelector('#l-btns').addEventListener('click', function (e) {
     var b = e.target.closest('.lbtn'); if (!b || !cur) return;
@@ -70,7 +70,7 @@ Views.letters = async function (el, id) {
   q.addEventListener('input', search);
   q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var first = search()[0]; if (first) pick(first.student.id); } });
   res.addEventListener('click', function (e) { var b = e.target.closest('button[data-id]'); if (b) pick(b.dataset.id); });
-  document.getElementById('l-card').innerHTML = '<div class="who-card"><span class="avatar">' + Icon('search', 22) + '</span><div><div class="chosen muted">لم يُختر طالب بعد</div><p class="small" style="margin:4px 0 0">ابدأ بكتابة الاسم في مربع البحث.</p></div></div>';
+  document.getElementById('l-card').innerHTML = '<div class="who-card"><span class="who-ic muted" aria-hidden="true">' + Icon('search', 34) + '</span><div><div class="chosen muted">لم يُختر طالب بعد</div><p class="small" style="margin:4px 0 0">ابدأ بكتابة الاسم في مربع البحث.</p></div></div>';
   search();
   if (id) await pick(id); else q.focus();
 };

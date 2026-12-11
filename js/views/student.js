@@ -26,7 +26,7 @@ Views.student = async function (el, id) {
     ['مؤجل', 'مرقّن قيده', 'منسحب', 'منقول'];
 
   el.innerHTML =
-    '<div class="hero"><section class="panel"><div class="who-card"><span class="avatar">' + UI.esc(s.name.charAt(0)) + '</span><div style="flex:1">' +
+    '<div class="hero"><section class="panel"><div class="who-card"><span class="who-ic" aria-hidden="true">' + Icon('cap', 44) + '</span><div style="flex:1">' +
     '<h1>' + UI.esc(s.name) + '</h1>' +
     '<div class="meta">' + UI.pill(s.status) + [s.degree, s.dept, s.spec_exact !== s.dept ? s.spec_exact : '', s.channel ? 'قناة ' + s.channel : ''].filter(Boolean).map(function (x) {
       return '<span class="pill plain dead">' + UI.esc(x) + '</span>'; }).join('') +
@@ -78,9 +78,8 @@ Views.student = async function (el, id) {
         '<br><span class="muted">' + UI.esc([e.reason, e.order_no ? 'أمر ' + e.order_no : '', UI.fmt(e.order_date || String(e.entered_at).slice(0, 10)), e.entered_by].filter(function (x) { return x && x !== '—'; }).join('، ')) + '</span></li>'; }).join('') + '</ul>'
       : '<p class="empty">لا تغييرات يدوية على الحالة.</p>') + '</section></div>' +
 
-    '<section class="panel sec"><h2>الكتب الصادرة</h2>' + (d.letters.length ? '<div class="scroll"><table class="stack"><thead><tr><th>النوع</th><th>الجهة</th><th>تاريخ الإصدار</th><th>أصدره</th><th>رقم الكتاب</th></tr></thead><tbody>' +
-      d.letters.map(function (l) { return '<tr><td>' + UI.esc(l.letter_type) + '</td><td>' + UI.esc(l.recipient) + '</td><td class="num">' + UI.fmt(l.issued_at) + '</td><td>' + UI.esc(l.issued_by) +
-        '</td><td>' + (l.letter_no ? '<span class="num">' + UI.esc(l.letter_no) + '</span>' : '<button class="btn sm" data-letter="' + UI.esc(l.id) + '">تسجيل الرقم</button>') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+    '<section class="panel sec"><h2>الكتب الصادرة</h2>' + (d.letters.length ? '<div class="scroll"><table class="stack"><thead><tr><th>النوع</th><th>الجهة</th><th>تاريخ الإصدار</th><th>أصدره</th></tr></thead><tbody>' +
+      d.letters.map(function (l) { return '<tr><td>' + UI.esc(l.letter_type) + '</td><td>' + UI.esc(l.recipient) + '</td><td class="num">' + UI.fmt(l.issued_at) + '</td><td>' + UI.esc(l.issued_by) + '</td></tr>'; }).join('') + '</tbody></table></div>'
       : '<p class="empty">لم يصدر له كتاب بعد.</p>') + '</section>';
 
   function res(v) { return v ? '<span class="pill ' + (v === 'ناجح' ? 'ok' : v === 'مكمل' ? 'warn' : 'bad') + '">' + UI.esc(v) + '</span>' : '<span class="muted">—</span>'; }
@@ -169,13 +168,4 @@ Views.student = async function (el, id) {
     };
     f.querySelector('#x-m').onchange = sync; sync();
   };
-  el.querySelectorAll('[data-letter]').forEach(function (b) {
-    b.onclick = function () {
-      UI.modal('رقم الكتاب', '<label class="f">رقم الكتاب وتاريخه كما في الصادرة<input name="letter_no" placeholder="مثال: 3/7/2510 في 10/12/2026"></label>',
-        [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
-          var x = UI.formData(f); if (!x.letter_no) throw new Error('أدخل الرقم');
-          await Api.call('setLetterNo', { id: b.dataset.letter, letter_no: x.letter_no }); reload('سُجّل رقم الكتاب');
-        } }, { label: 'إلغاء' }]);
-    };
-  });
 };

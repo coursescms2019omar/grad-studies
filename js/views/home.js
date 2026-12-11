@@ -32,7 +32,7 @@ Views.home = async function (el) {
     (gone.length ? '<div class="gone-line" role="note"><b>انتهت مدتهم بلا تمديد</b><span class="cnt hot">' + gone.length + '</span>' +
       gone.map(function (r) { return '<a href="' + link(r.student) + '">' + UI.esc(short(r.student.name)) + '<small class="num">' + UI.fmt(r.timeline.currentEnd) + '</small></a>'; }).join('') + '</div>' : '') +
     '<div class="cal">' + months.map(function (x) {
-      return '<section class="cal-m' + (x.now ? ' now' : '') + (x.items.length ? ' has' : '') + '" aria-label="' + x.name + ' ' + x.year + '">' +
+      return '<section class="cal-m' + (x.now ? ' now' : '') + (x.items.length ? ' has' : '') + '" aria-label="' + x.name + ' ' + x.year + (x.now ? '، الشهر الحالي' : '') + '"' + (x.now ? ' title="الشهر الحالي"' : '') + '>' +
         '<header><b>' + x.name + '<small class="num">' + x.year + '</small></b><span class="n' + (x.items.some(function (r) { return r.timeline.color === 'red'; }) ? ' hot' : '') +
         '" title="عدد الطلبة">' + x.items.length + '</span></header>' +
         '<div class="list">' + (x.items.length ? x.items.slice(0, SHOW).map(function (r) { var s = r.student;

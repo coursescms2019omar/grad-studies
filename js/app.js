@@ -62,7 +62,7 @@ var App = { boot: null, user: null, rows: null, db: null };
     return '<div class="shell" id="frame"><header class="topbar"><button class="menu" id="menu" aria-label="القائمة">' + Icon('menu', 20) + '</button>' +
       '<a class="brand" href="#home"><img src="img/csm-logo.jpg" alt="شعار كلية علوم الحاسوب والرياضيات"><div><b>نظام الدراسات العليا</b><small>كلية علوم الحاسوب والرياضيات</small></div></a>' +
       '<div class="tb-end"><span id="saving" class="saving" role="status" hidden></span><span class="today" title="تاريخ اليوم">' + Icon('calendar', 16) + '<span class="num">' + UI.fmt(App.today()) + '</span></span>' +
-      '<div class="me"><span class="avatar">' + UI.esc((App.user || '؟').charAt(0)) + '</span><div class="who"><b>' + UI.esc(App.user) + '</b><small>شعبة الدراسات العليا</small></div>' +
+      '<div class="me"><span class="me-ic" aria-hidden="true">' + Icon('user', 26) + '</span><div class="who"><b>' + UI.esc(App.user) + '</b><small>شعبة الدراسات العليا</small></div>' +
       '<button class="icon-btn" id="logout" title="تسجيل الخروج" aria-label="تسجيل الخروج">' + Icon('logout', 19) + '</button></div></div></header>' +
       '<aside class="side-nav" aria-label="القائمة">' + GROUPS.map(function (g) {
         return '<div class="grp' + (fold[g[0]] ? ' closed' : '') + '" data-g="' + g[0] + '"><button class="grp-h" type="button" aria-expanded="' + !fold[g[0]] + '"><span>' + g[1] + '</span>' + Icon('chev', 17) + '</button><div class="grp-b">' +
