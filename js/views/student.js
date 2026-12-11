@@ -11,6 +11,9 @@ var STEPS = [
 var BASIC_FIELDS = ['name', 'gender', 'mother', 'dept', 'degree', 'spec_exact', 'channel', 'admit_year', 'admit_order', 'admit_order_date', 'start_date',
   'thesis_lang', 'birth_year', 'prev_avg', 'job', 'hire_date', 'address', 'notes'];
 var DATE_FIELDS = /date$|_date/;
+// The basic data as an information sheet: groups of three label/value pairs per row; long fields take a whole row.
+var INFO_GROUPS = [['البيانات الدراسية', ['degree', 'dept', 'spec_exact', 'channel', 'admit_year', 'start_date', 'admit_order', 'admit_order_date', 'thesis_lang']],
+  ['البيانات الشخصية', ['gender', 'mother', 'birth_year'], ['address']], ['الوظيفة والمؤهل السابق', ['job', 'hire_date', 'prev_avg'], ['notes']]];
 
 Views.student = async function (el, id) {
   var d = await Api.call('getStudent', { id: id }), s = d.student, t = d.timeline, R = d.research || {}, today = App.today();
@@ -38,11 +41,12 @@ Views.student = async function (el, id) {
     UI.bar(t, s, today) + '<div class="ends"><span>المباشرة ' + UI.fmt(s.start_date) + '</span><span>تنتهي ' + UI.fmt(t.currentEnd) + '</span></div>' +
     '<p class="small" style="margin:12px 0 0">' + extInfo + (t.postponeMonths ? '، وأُضيف ' + UI.months(t.postponeMonths) + ' تأجيلاً' : '') + '</p></section></div>' +
 
-    '<div class="grid2">' +
-    '<section class="panel"><h2>البيانات الأساسية</h2><div class="kv">' + BASIC_FIELDS.filter(function (k) { return k !== 'name'; }).map(function (k) {
-      return '<div><span>' + T(k) + '</span>' + val(k, s[k]) + '</div>'; }).join('') + '</div></section>' +
+    '<section class="panel"><h2>البيانات الأساسية</h2><div class="info">' + INFO_GROUPS.map(function (g) {
+      var cell = function (k, wide) { return '<div class="it' + (wide ? ' wide' : '') + '"><span>' + T(k) + '</span><div>' + val(k, s[k]) + '</div></div>'; };
+      return '<div class="info-h">' + g[0] + '</div>' + g[1].map(function (k) { return cell(k); }).join('') + (g[2] || []).map(function (k) { return cell(k, true); }).join(''); }).join('') +
+      '</div></section>' +
 
-    '<section class="panel"><div class="panel-h"><h2>نتائج الكورسات</h2>' +
+    '<section class="panel sec"><div class="panel-h"><h2>نتائج الكورسات</h2>' +
     (inCourses || !d.courses.length ? '<button class="btn sm" id="b-course">' + Icon('plus', 16) + 'تسجيل نتيجة</button>' : '') + '</div>' +
     (d.courses.length ? '<table><thead><tr><th>المحاولة</th><th>الكورس الأول</th><th>الكورس الثاني</th><th>الدور الثاني</th></tr></thead><tbody>' +
       d.courses.map(function (c) { return '<tr><td>' + c.attempt + '</td><td>' + res(c.course1) + '</td><td>' + res(c.course2) + '</td><td>' + res(c.round2) + '</td></tr>'; }).join('') + '</tbody></table>'
@@ -53,7 +57,7 @@ Views.student = async function (el, id) {
       (d.exams.length ? '<table><thead><tr><th>المحاولة</th><th>التاريخ</th><th>النتيجة</th></tr></thead><tbody>' + d.exams.map(function (x) {
         return '<tr><td>' + x.attempt + '</td><td class="num">' + UI.fmt(x.exam_date) + '</td><td>' + res(x.result) + '</td></tr>'; }).join('') + '</tbody></table>'
         : '<p class="empty">بعد اجتياز الكورسات وقبل البحث. الراسب يعيده ولا يُرقَّن.</p>') + '</div>' : '') +
-    '</section></div>' +
+    '</section>' +
 
     '<section class="panel sec"><h2>مرحلة البحث</h2>' + (inCourses ? '<p class="muted">تُفتح خطوات البحث بعد اجتياز الكورسات' + (phd ? ' والامتحان الشامل' : '') + '.</p>' : '') +
     '<ol class="steps">' + visible.map(function (st, i) {
