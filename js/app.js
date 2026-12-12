@@ -2,7 +2,7 @@
 var App = { boot: null, user: null, rows: null, db: null };
 (function () {
   var NAV = [['home', 'الرئيسية', 'home'], ['students', 'الطلبة', 'users'], ['courses', 'إدخال النتائج', 'check'],
-    ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout'], ['report', 'الأشهر الثلاثة', 'hourglass'], ['settings', 'الإعدادات', 'lock']];
+    ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout'], ['report', 'المدة المتبقية', 'hourglass'], ['settings', 'الإعدادات', 'lock']];
   App.title = function (sheet, key) { var c = SCHEMA.sheets[sheet].columns.filter(function (x) { return x[0] === key; })[0]; return c ? c[1] : key; };
   App.today = function () { return App.boot ? App.boot.today || todayBaghdad(new Date()) : todayBaghdad(new Date()); };
   // The browser keeps a copy of the data (App.db): loaded once at login, merged after each save,

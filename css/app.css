@@ -411,3 +411,4 @@ table.reg td{white-space:normal!important}
 .cal-m .mno{background:none;box-shadow:none;width:auto;height:auto;border-radius:0;padding:0;margin-inline-end:6px;font-size:16.5px;color:#fff}
 .cal-m .mno::after{content:"-";margin-inline-start:6px}
 .cal-m .mno{font-weight:700!important;font-size:17.5px}
+.r-months{display:flex;align-items:center;gap:8px;font-size:14.5px;color:var(--ink-2);white-space:nowrap}
