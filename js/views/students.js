@@ -29,7 +29,7 @@ Views.students = async function (el) {
     document.getElementById('st-body').innerHTML = list.map(function (r) {
       var s = r.student, t = r.timeline;
       return '<tr class="click" data-id="' + UI.esc(s.id) + '" tabindex="0"><td><span class="name">' + UI.esc(s.name) + '</span>' + (s.incomplete === 'نعم' ? ' <span class="pill warn">ناقص</span>' : '') +
-        '<small class="muted om"><br>' + UI.esc(s.dept + '، ' + s.degree) + '</small></td><td class="hm">' + UI.esc(s.dept) + '</td><td class="hm">' + UI.esc(s.degree) + '</td><td>' + UI.pill(s.status) + '</td>' +
+        '<small class="muted om"><br>' + UI.esc(s.dept + '، ' + s.degree) + '</small></td><td class="hm">' + UI.esc(s.dept) + '</td><td class="hm">' + UI.esc(s.degree) + '</td><td>' + UI.pill(s.status) + (pendingFailDecision(s, App.db.events.filter(function (e) { return e.student_id === s.id; })) ? ' <span class="pill bad">بانتظار القرار</span>' : '') + '</td>' +
         '<td>' + UI.bar(t, s, today) + '</td><td>' + UI.remHtml(t, s) + '</td><td class="num hm">' + UI.fmt(t.currentEnd) + '</td></tr>'; }).join('');
   }
   [['q', 'input'], ['dept', 'change'], ['degree', 'change'], ['status', 'change'], ['color', 'change'], ['sort', 'change']].forEach(function (x) {

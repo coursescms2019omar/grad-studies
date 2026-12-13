@@ -100,6 +100,16 @@ function createActions() {
     return s;
   }
 
+  function pushExtension(db, s, months, orderNo, orderDate, ctx) {
+    var r = _rel(db, s.id);
+    if ([3, 6, 12].indexOf(months) < 0) throw new Error('مدة التمديد 3 أو 6 أو 12 شهراً فقط');
+    var range = _ACT.nextExtensionRange(s, r.extensions, r.events, months, _settings(db));
+    if (!range.from) throw new Error('لا يمكن التمديد: تاريخ المباشرة غير مسجل');
+    db.extensions.push({ student_id: s.id, seq: r.extensions.length + 1, months: months, from_date: range.from, to_date: range.to, order_no: orderNo || '',
+      order_date: orderDate || '', minister_exception: range.needsMinisterException ? 'نعم' : '', entered_at: ctx.stamp(), entered_by: ctx.user });
+    return range;
+  }
+
   return {
     // One shared password (checked by the host); the name written in letters and the log comes from the settings.
     writerName: function (db) { return _settings(db).writer_name || 'شعبة الدراسات العليا'; },
@@ -146,8 +156,11 @@ function createActions() {
     saveCourses: function (db, a, ctx) {
       (a.items || []).forEach(function (it) {
         var s = _find(db, it.student_id), r = _rel(db, s.id), att = Number(it.attempt) || _ACT.nextCourseAttempt(s, r.courses);
-        // Either course may be entered on its own; the other follows later. The second round comes after both, for those who must resit.
-        if (!it.course1 && !it.course2) throw new Error(s.name + ': أدخل نتيجة كورس واحد على الأقل');
+        // The results come together at the end of the second course: each course ناجح or مكمل; a resit (مكمل) later gets
+        // its second round, ناجح or راسب. Failing the second round is the only fail, and it leads to ترقين (see below).
+        if (!it.course1 || !it.course2) throw new Error(s.name + ': أدخل نتيجتي الكورسين معاً، فالنتائج تُدخل في نهاية الكورس الثاني');
+        if ([it.course1, it.course2].some(function (v) { return v !== 'ناجح' && v !== 'مكمل'; })) throw new Error(s.name + ': نتيجة الكورس ناجح أو مكمل');
+        if (it.round2 && it.round2 !== 'ناجح' && it.round2 !== 'راسب') throw new Error(s.name + ': نتيجة الدور الثاني ناجح أو راسب');
         if (it.round2 && !(it.course1 && it.course2 && (it.course1 === 'مكمل' || it.course2 === 'مكمل'))) throw new Error(s.name + ': الدور الثاني بعد إدخال الكورسين، وللمكملين فقط');
         var old = db.courses.filter(function (c) { return c.student_id === s.id && Number(c.attempt) === att; })[0], wasFail = !!old && old.round2 === 'راسب';
         var rec = { student_id: s.id, attempt: att, course1: it.course1 || '', course2: it.course2 || '', round2: it.round2 || '', entered_at: ctx.stamp(), entered_by: ctx.user };
@@ -186,20 +199,19 @@ function createActions() {
       _refresh(db, s, ctx); _audit(db, ctx, 'خطوات البحث', s.id, Object.keys(a.patch).join('، ')); return r;
     },
     addExtension: function (db, a, ctx) {
-      var s = _find(db, a.student_id), r = _rel(db, s.id), months = Number(a.months);
-      if ([3, 6, 12].indexOf(months) < 0) throw new Error('مدة التمديد 3 أو 6 أو 12 شهراً فقط');
-      var range = _ACT.nextExtensionRange(s, r.extensions, r.events, months, _settings(db));
-      if (!range.from) throw new Error('لا يمكن التمديد: تاريخ المباشرة غير مسجل');
-      db.extensions.push({ student_id: s.id, seq: r.extensions.length + 1, months: months, from_date: range.from, to_date: range.to, order_no: a.order_no || '',
-        order_date: a.order_date || '', minister_exception: range.needsMinisterException ? 'نعم' : '', entered_at: ctx.stamp(), entered_by: ctx.user });
-      _refresh(db, s, ctx); _audit(db, ctx, 'تمديد', s.id, months + ' أشهر'); return range;
+      var s = _find(db, a.student_id), range = pushExtension(db, s, Number(a.months), a.order_no, a.order_date, ctx);
+      _refresh(db, s, ctx); _audit(db, ctx, 'تمديد', s.id, a.months + ' أشهر'); return range;
     },
     addEvent: function (db, a, ctx) {
-      var s = _find(db, a.student_id), out = _ACT.applyEvent(s, a);
-      if (a.new_status === 'عائد بالاستمرارية' && !a.order_no) throw new Error('العودة بالاستمرارية تحتاج رقم الأمر الجامعي');
+      var s = _find(db, a.student_id), out = _ACT.applyEvent(s, a), back = a.new_status === 'عائد بالاستمرارية';
+      if (back && !a.order_no) throw new Error('العودة بالاستمرارية تحتاج رقم الأمر الجامعي');
+      // A return with continuity always comes with an extension, recorded in the same step.
+      if (back && [3, 6, 12].indexOf(Number(a.ext_months)) < 0) throw new Error('العودة بالاستمرارية تحتاج تمديداً إلزامياً: اختر مدته (3 أو 6 أو 12 شهراً)');
       db.events.push({ student_id: s.id, prev_status: s.status, new_status: a.new_status, reason: a.reason || '', order_no: a.order_no || '', order_date: a.order_date || '',
         postpone_type: a.postpone_type || '', postpone_months: out.postpone_months, entered_at: ctx.stamp(), entered_by: ctx.user });
-      Object.assign(s, out.patch); _refresh(db, s, ctx); _audit(db, ctx, 'تغيير حالة', s.id, a.new_status); return s;
+      Object.assign(s, out.patch);
+      if (back) { _refresh(db, s, ctx); pushExtension(db, s, Number(a.ext_months), a.ext_order_no || a.order_no, a.ext_order_date || a.order_date, ctx); }
+      _refresh(db, s, ctx); _audit(db, ctx, 'تغيير حالة', s.id, a.new_status + (back ? ' مع تمديد ' + a.ext_months + ' أشهر' : '')); return s;
     },
     logLetter: function (db, a, ctx) {
       var s = _find(db, a.student_id), t = _type(db, a.letter_type), n = 0;

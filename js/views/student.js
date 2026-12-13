@@ -22,7 +22,7 @@ Views.student = async function (el, id) {
   var rules = researchStepRules(s, R), phd = s.degree === 'دكتوراه';
   var inCourses = ['مرحلة الكورسات', 'عائد بالاستمرارية'].indexOf(s.status) >= 0;
   // Terminated by the program for failing the second round, and nothing recorded since: the result can still be corrected.
-  var lastEv = d.events[d.events.length - 1], autoFail = s.status === 'مرقّن قيده' && !!lastEv && lastEv.new_status === 'مرقّن قيده' && lastEv.reason === 'رسوب في الدور الثاني';
+  var autoFail = pendingFailDecision(s, d.events);
   var visible = STEPS.filter(function (st) { return rules.visibleSteps.indexOf(st[0]) >= 0; });
   var done = function (st) { return !!R[st[2][st[0] === 6 ? 2 : 0]] || (st[0] === 6 && !!R.defense_order); };
   var next = visible.filter(function (st) { return st[0] !== 2 && !done(st); })[0];
@@ -43,6 +43,11 @@ Views.student = async function (el, id) {
     UI.bar(t, s, today) + '<div class="ends"><span>المباشرة ' + UI.fmt(s.start_date) + '</span><span>تنتهي ' + UI.fmt(t.currentEnd) + '</span></div>' +
     '<p class="small" style="margin:12px 0 0">' + extInfo + (t.postponeMonths ? '، وأُضيف ' + UI.months(t.postponeMonths) + ' تأجيلاً' : '') + '</p></section></div>' +
 
+    // Failed the second round: the office decides here, ترقين (end of the relationship) or a return with continuity.
+    (autoFail ? '<section class="panel decide" role="alert"><h2>' + Icon('alert', 20) + 'رسب في الدور الثاني: يجب اتخاذ قرار</h2>' +
+      '<p>قيد الطالب مرقّن الآن. اختر أحد الأمرين حسب الأمر الجامعي:</p><div class="row">' +
+      '<button class="btn danger" id="d-end">ترقين القيد وإنهاء العلاقة</button><button class="btn pri" id="d-back">عائد بالاستمرارية مع تمديد</button></div>' +
+      '<p class="muted small">إذا أُدخلت النتيجة خطأً، صحّحها من «تعديل النتيجة» في قسم نتائج الكورسات فيعود الطالب إلى مرحلته.</p></section>' : '') +
     '<section class="panel"><h2>البيانات الأساسية</h2><div class="info">' + INFO_GROUPS.map(function (g) {
       var cell = function (k, wide) { return '<div class="it' + (wide ? ' wide' : '') + '"><span>' + T(k) + '</span><div>' + val(k, s[k]) + '</div></div>'; };
       return '<div class="info-h">' + g[0] + '</div>' + g[1].map(function (k) { return cell(k); }).join('') + (g[2] || []).map(function (k) { return cell(k, true); }).join(''); }).join('') +
@@ -50,7 +55,6 @@ Views.student = async function (el, id) {
 
     '<section class="panel sec"><div class="panel-h"><h2>نتائج الكورسات</h2>' +
     (inCourses || !d.courses.length || autoFail ? '<button class="btn sm" id="b-course">' + Icon(autoFail ? 'edit' : 'plus', 16) + (autoFail ? 'تعديل النتيجة' : 'تسجيل نتيجة') + '</button>' : '') + '</div>' +
-    (autoFail ? '<p class="muted" style="font-size:13.5px;margin:0 0 12px">رُقّن قيده آلياً لرسوبه في الدور الثاني. إذا أُدخلت النتيجة خطأً، صحّحها من «تعديل النتيجة» فيعود إلى مرحلة الكورسات.</p>' : '') +
     (d.courses.length ? '<div class="info">' + d.courses.map(function (c) {
       var passed = c.course1 === 'ناجح' && c.course2 === 'ناجح';
       return '<div class="info-h">المحاولة ' + ordF(c.attempt) + '</div>' + box('الكورس الأول', res(c.course1)) + box('الكورس الثاني', res(c.course2)) +
@@ -122,27 +126,55 @@ Views.student = async function (el, id) {
     var f = UI.modal('تغيير حالة الطالب', '<label class="f">الحالة الجديدة<select name="new_status" id="ev-st">' + UI.options(statusOpts) + '</select></label>' +
       '<label class="f" id="ev-pt">نوع التأجيل<select name="postpone_type"><option value="كورس">كورس — يضيف 6 أشهر</option><option value="سنة">سنة — يضيف 12 شهراً</option></select></label>' +
       '<label class="f">السبب<input name="reason"></label><div class="form"><label class="f">رقم الأمر<input name="order_no"></label><label class="f">تاريخ الأمر<input name="order_date" type="date"></label></div>' +
+      '<div class="form" id="ev-ext"><label class="f">مدة التمديد الإلزامي<select name="ext_months"><option value="6" selected>6 أشهر</option><option value="3">3 أشهر</option><option value="12">12 شهراً</option></select></label></div>' +
       '<p class="muted" id="ev-note" style="font-size:13.5px;margin:0"></p>',
       [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
         var data = UI.formData(f);
         if (data.new_status === 'عائد بالاستمرارية' && !data.order_no) throw new Error('العودة بالاستمرارية تحتاج رقم الأمر الجامعي');
         if (data.new_status !== 'مؤجل') delete data.postpone_type;
+        if (data.new_status !== 'عائد بالاستمرارية') delete data.ext_months;
         data.student_id = s.id; await Api.call('addEvent', data); reload('سُجّلت الحالة: ' + data.new_status);
       } }, { label: 'إلغاء' }]);
-    var notes = { 'مؤجل': 'يعود بعد التأجيل إلى المرحلة نفسها، ولا يُحسب التأجيل من حد استثناء الوزير.', 'عائد بالاستمرارية': 'يعيد الكورسات كمحاولة ثانية، ولا يتغير تاريخ الانتهاء، ويجب أن يأخذ تمديداً.',
+    var notes = { 'مؤجل': 'يعود بعد التأجيل إلى المرحلة نفسها، ولا يُحسب التأجيل من حد استثناء الوزير.', 'عائد بالاستمرارية': 'يعيد الكورسات كمحاولة ثانية، ويُسجَّل له التمديد الإلزامي بالمدة المختارة مع العودة.',
       'عودة من التأجيل': 'يعود إلى: ' + (s.stage_before_postpone || 'مرحلة الكورسات'), 'مرقّن قيده': 'إنهاء العلاقة — بطلب الطالب أو بالرسوب في الدور الثاني.' };
-    var sync = function () { var v = f.querySelector('#ev-st').value; f.querySelector('#ev-pt').style.display = v === 'مؤجل' ? '' : 'none'; f.querySelector('#ev-note').textContent = notes[v] || ''; };
+    var sync = function () { var v = f.querySelector('#ev-st').value; f.querySelector('#ev-pt').style.display = v === 'مؤجل' ? '' : 'none';
+      f.querySelector('#ev-ext').style.display = v === 'عائد بالاستمرارية' ? '' : 'none'; f.querySelector('#ev-note').textContent = notes[v] || ''; };
     f.querySelector('#ev-st').onchange = sync; sync();
+  };
+  // The decision after failing the second round.
+  var dEnd = document.getElementById('d-end'), dBack = document.getElementById('d-back');
+  var orderFields = '<div class="form"><label class="f">رقم الأمر الجامعي<input name="order_no"></label><label class="f">تاريخ الأمر<input name="order_date" type="date"></label></div>';
+  if (dEnd) dEnd.onclick = function () {
+    UI.modal('ترقين القيد وإنهاء العلاقة', orderFields + '<label class="f">ملاحظة (اختياري)<input name="note"></label>' +
+      '<p class="muted" style="font-size:13.5px;margin:0">يبقى الطالب «مرقّن قيده» وتنتهي علاقته بالدراسة. يمكن إرجاعه لاحقاً بأمر عودة بالاستمرارية.</p>',
+      [{ label: 'تأكيد الترقين', cls: 'danger', onClick: async function (f) {
+        var x = UI.formData(f); if (!x.order_no) throw new Error('أدخل رقم الأمر الجامعي');
+        await Api.call('addEvent', { student_id: s.id, new_status: 'مرقّن قيده', reason: 'إنهاء العلاقة' + (x.note ? ' — ' + x.note : ''), order_no: x.order_no, order_date: x.order_date });
+        reload('سُجّل ترقين القيد وإنهاء العلاقة');
+      } }, { label: 'إلغاء' }]);
+  };
+  if (dBack) dBack.onclick = function () {
+    UI.modal('عائد بالاستمرارية مع تمديد إلزامي', orderFields +
+      '<div class="form"><label class="f">مدة التمديد الإلزامي<select name="ext_months"><option value="6" selected>6 أشهر</option><option value="3">3 أشهر</option><option value="12">12 شهراً</option></select></label>' +
+      '<label class="f">رقم أمر التمديد (إن اختلف)<input name="ext_order_no"></label></div>' +
+      '<p class="muted" style="font-size:13.5px;margin:0">يعود إلى مرحلة الكورسات ويعيدها كمحاولة ثانية، ويُسجَّل التمديد معه فيتغيّر تاريخ انتهاء مدته.</p>',
+      [{ label: 'تسجيل العودة والتمديد', cls: 'pri', onClick: async function (f) {
+        var x = UI.formData(f); if (!x.order_no) throw new Error('أدخل رقم الأمر الجامعي');
+        await Api.call('addEvent', { student_id: s.id, new_status: 'عائد بالاستمرارية', reason: 'رسوب في الدور الثاني', order_no: x.order_no, order_date: x.order_date,
+          ext_months: Number(x.ext_months), ext_order_no: x.ext_order_no || x.order_no, ext_order_date: x.order_date });
+        reload('سُجّلت العودة بالاستمرارية مع تمديد ' + UI.months(Number(x.ext_months)));
+      } }, { label: 'إلغاء' }]);
   };
   var bc = document.getElementById('b-course');
   if (bc) bc.onclick = function () {
     var att = nextCourseAttempt(s, d.courses), old = d.courses.filter(function (c) { return Number(c.attempt) === att; })[0] || {};
-    var sel = function (n, v, lbl) { return '<label class="f">' + lbl + '<select name="' + n + '">' + UI.options(['ناجح', 'مكمل', 'راسب'], v, '—') + '</select></label>'; };
+    var sel = function (n, v, lbl) { return '<label class="f">' + lbl + '<select name="' + n + '">' + UI.options(n === 'round2' ? ['ناجح', 'راسب'] : ['ناجح', 'مكمل'], v, '—') + '</select></label>'; };
     var cf = UI.modal('نتيجة الكورسات — المحاولة ' + att, '<div class="form">' + sel('course1', old.course1, 'الكورس الأول') + sel('course2', old.course2, 'الكورس الثاني') + sel('round2', old.round2, 'الدور الثاني (للمكملين)') + '</div>' +
-      '<p class="muted" style="font-size:13.5px;margin:0">يمكنك حفظ نتيجة كورس واحد وإضافة الآخر لاحقاً. الدور الثاني يُفتح بعد إدخال الكورسين إذا كان الطالب مكملاً، والراسب فيه يُرقَّن قيده تلقائياً.</p>',
+      '<p class="muted" style="font-size:13.5px;margin:0">تُدخل نتيجتا الكورسين معاً في نهاية الكورس الثاني. الدور الثاني لمن كان مكملاً، والراسب فيه يُرقَّن قيده ويُطلب قرار: ترقين أو عودة بالاستمرارية.</p>',
       [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
-        var x = UI.formData(f); if (!x.course1 && !x.course2) throw new Error('اختر نتيجة كورس واحد على الأقل');
-        await Api.call('saveCourses', { items: [{ student_id: s.id, attempt: att, course1: x.course1, course2: x.course2, round2: x.round2 }] }); reload('حُفظت النتيجة');
+        var x = UI.formData(f); if (!x.course1 || !x.course2) throw new Error('اختر نتيجتي الكورسين معاً');
+        await Api.call('saveCourses', { items: [{ student_id: s.id, attempt: att, course1: x.course1, course2: x.course2, round2: x.round2 }] });
+        reload(x.round2 === 'راسب' ? 'رسب في الدور الثاني: اختر ترقين القيد أو العودة بالاستمرارية' : 'حُفظت النتيجة');
       } }, { label: 'إلغاء' }]);
     var r2 = cf.round2, lock = function () {
       r2.disabled = !(cf.course1.value && cf.course2.value && (cf.course1.value === 'مكمل' || cf.course2.value === 'مكمل'));

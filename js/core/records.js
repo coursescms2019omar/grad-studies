@@ -62,7 +62,15 @@ function applyEvent(student, ev) {
   return { patch: { status: s }, postpone_months: 0 };
 }
 
+// Failed the second round and nothing decided yet: the office must choose ترقين (end of the relationship) or a return
+// with continuity (عائد بالاستمرارية) with a mandatory extension. Events are in the order they were recorded.
+function pendingFailDecision(student, events) {
+  if (!student || student.status !== 'مرقّن قيده') return false;
+  var last = (events || []).filter(function (e) { return e.student_id === undefined || e.student_id === student.id; }).slice(-1)[0];
+  return !!last && last.new_status === 'مرقّن قيده' && last.reason === 'رسوب في الدور الثاني';
+}
+
 // The shared password: at least 8 characters, letters and digits together, because the system's address is public.
 function strongPassword(p) { p = String(p || ''); return p.length >= 8 && /\d/.test(p) && /[^\d\s]/.test(p); }
 
-if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword };
+if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword, pendingFailDecision };

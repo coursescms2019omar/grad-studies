@@ -1,6 +1,6 @@
 // Course results for the students in the courses stage, saved one student at a time with the button on the row.
-// Either course can be saved on its own and the other added later; the second round opens once both courses are in
-// and one of them is «مكمل».
+// Both courses are entered together at the end of the second course (ناجح or مكمل); the second round (ناجح or راسب)
+// opens for a resit. Failing the second round takes the office to the student page to decide: ترقين or a return.
 var CourseFilter = { dept: '', degree: '' };
 Views.courses = async function (el) {
   var sheet = await Api.call('courseSheet'), L = App.boot.lists, F = CourseFilter;
@@ -23,7 +23,7 @@ Views.courses = async function (el) {
     document.getElementById('c-body').innerHTML = list.map(function (g) {
       var s = g.student, old = g.current, id = UI.esc(s.id);
       data[s.id] = { attempt: g.attempt, orig: [old.course1 || '', old.course2 || '', old.round2 || ''], name: s.name };
-      var sel = function (n, label, v) { return '<select data-id="' + id + '" data-k="' + n + '" aria-label="' + label + ' — ' + UI.esc(s.name) + '">' + UI.options(['ناجح', 'مكمل', 'راسب'], v, '—') + '</select>'; };
+      var sel = function (n, label, v) { return '<select data-id="' + id + '" data-k="' + n + '" aria-label="' + label + ' — ' + UI.esc(s.name) + '">' + UI.options(n === 'round2' ? ['ناجح', 'راسب'] : ['ناجح', 'مكمل'], v, '—') + '</select>'; };
       return '<tr data-row="' + id + '"><td data-l="الطالب"><span class="name">' + UI.esc(s.name) + '</span><small class="who2">' + UI.esc(s.dept + '، ' + s.degree) + '</small></td>' +
         '<td data-l="المحاولة" class="num">' + g.attempt + (s.continuity === 'نعم' ? ' <span class="pill warn">استمرارية</span>' : '') + '</td>' +
         '<td data-l="الكورس الأول">' + sel('course1', 'الكورس الأول', old.course1) + '</td><td data-l="الكورس الثاني">' + sel('course2', 'الكورس الثاني', old.course2) + '</td>' +
@@ -35,7 +35,7 @@ Views.courses = async function (el) {
     var c1 = pick(id, 'course1'), c2 = pick(id, 'course2'), r2 = pick(id, 'round2');
     r2.disabled = !(c1.value && c2.value && (c1.value === 'مكمل' || c2.value === 'مكمل')); if (r2.disabled) r2.value = '';
     var b = btn(id); if (b.dataset.done) return;
-    b.disabled = !(c1.value || c2.value) || vals(id).join('|') === data[id].orig.join('|');
+    b.disabled = !(c1.value && c2.value) || vals(id).join('|') === data[id].orig.join('|');
   }
   var body = el.querySelector('#c-body');
   body.addEventListener('change', function (e) {
@@ -50,6 +50,7 @@ Views.courses = async function (el) {
     data[id].orig = v; b.disabled = true; b.dataset.done = '1'; b.classList.add('saved'); b.innerHTML = Icon('check', 15) + 'حُفظ';
     // Both courses passed (or the second round): the student moves on to the next stage and leaves this sheet.
     var now = App.readLocal('getStudent', { id: id }).student.status;
+    if (now === 'مرقّن قيده') { UI.toast('رسب ' + data[id].name + ' في الدور الثاني: اختر في صفحته ترقين القيد أو العودة بالاستمرارية'); return App.go('student-' + id); }
     if (now !== 'مرحلة الكورسات' && now !== 'عائد بالاستمرارية') {
       var tr = el.querySelector('tr[data-row="' + id + '"]');
       tr.querySelectorAll('select').forEach(function (s) { s.disabled = true; });

@@ -412,3 +412,10 @@ table.reg td{white-space:normal!important}
 .cal-m .mno::after{content:"-";margin-inline-start:6px}
 .cal-m .mno{font-weight:700!important;font-size:17.5px}
 .r-months{display:flex;align-items:center;gap:8px;font-size:14.5px;color:var(--ink-2);white-space:nowrap}
+/* the decision after failing the second round */
+.panel.decide{border:1.5px solid #f0b4b4;background:var(--bad-soft)}
+.panel.decide h2{display:flex;align-items:center;gap:8px;color:var(--bad)}
+.panel.decide p{margin:0 0 12px}
+.panel.decide .row{margin-bottom:10px}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.danger:hover{filter:brightness(.93)}
