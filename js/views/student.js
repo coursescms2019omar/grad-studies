@@ -82,6 +82,14 @@ Views.student = async function (el, id) {
         (st[0] === 6 && R.defense_date && t.currentEnd && R.defense_date > t.currentEnd ? '<p class="err" style="margin:4px 0">موعد المناقشة بعد انتهاء المدة — يحتاج تمديداً</p>' : '') +
         '</div></li>'; }).join('') + '</ol></section>' +
 
+    // Grades after the defense: the courses average and the defense grade give the final grade by the unit's formula.
+    (R.defense_date ? '<section class="panel sec grades"><div class="panel-h"><h2>الدرجات والمعدل النهائي</h2>' +
+      '<button class="btn sm" id="b-grades">' + Icon(R.courses_avg || R.defense_grade ? 'edit' : 'plus', 16) + (R.courses_avg || R.defense_grade ? 'تعديل الدرجات' : 'إدخال الدرجات') + '</button></div>' +
+      '<div class="info">' + box('معدل الكورسات', R.courses_avg ? '<span class="num">' + UI.esc(R.courses_avg) + '</span>' : '<span class="muted">—</span>') +
+      box(phd ? 'درجة مناقشة الأطروحة' : 'درجة مناقشة الرسالة', R.defense_grade ? '<span class="num">' + UI.esc(R.defense_grade) + '</span>' : '<span class="muted">—</span>') +
+      box('المعدل النهائي', R.final_grade ? '<span class="num final">' + UI.esc(R.final_grade) + '</span>' : '<span class="muted">يُحسب بعد إدخال الدرجتين</span>') + '</div>' +
+      '<p class="formula">' + formulaText(R.courses_avg, R.defense_grade) + '</p></section>' : '') +
+
     '<div class="grid2 sec">' +
     '<section class="panel"><div class="panel-h"><h2>التمديدات</h2><button class="btn sm" id="b-ext">' + Icon('plus', 16) + 'تمديد</button></div>' +
     (d.extensions.length ? '<div class="info c2">' + d.extensions.map(function (x) {
@@ -101,6 +109,13 @@ Views.student = async function (el, id) {
         (l.recipient ? '<small class="to">إلى: ' + UI.esc(l.recipient) + '</small>' : '') + '</div>'; }).join('') + '</div>'
       : '<p class="empty">لم يصدر له كتاب بعد.</p>') + '</section></div>';
 
+  // «(معدل الكورسات × 24 + درجة الرسالة × 12) ÷ 36», with the numbers once they are in.
+  function formulaText(c, g) {
+    var rule = gradeRule(s), fin = finalGrade(s, c, g), thesis = phd ? 'درجة الأطروحة' : 'درجة الرسالة';
+    var head = 'المعادلة' + (phd && s.dept === 'الرياضيات' ? ' (دكتوراه قسم الرياضيات)' : '') + ': ';
+    if (!fin) return head + '(معدل الكورسات × ' + rule.courses + ' + ' + thesis + ' × ' + rule.thesis + ') ÷ ' + rule.total;
+    return head + '<span class="num" dir="ltr">(' + parseGrade(c) + ' × ' + rule.courses + ' + ' + parseGrade(g) + ' × ' + rule.thesis + ') ÷ ' + rule.total + ' = ' + fin + '</span>';
+  }
   function box(label, html, wide) { return '<div class="it' + (wide ? ' wide' : '') + '"><span>' + label + '</span><div>' + html + '</div></div>'; }
   function ordF(n) { return ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة'][n - 1] || n; }
   function ordM(n) { return ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'][n - 1] || n; }
@@ -167,6 +182,20 @@ Views.student = async function (el, id) {
           ext_months: Number(x.ext_months), ext_order_no: x.ext_order_no || x.order_no, ext_order_date: x.order_date });
         reload('سُجّلت العودة بالاستمرارية مع تمديد ' + UI.months(Number(x.ext_months)));
       } }, { label: 'إلغاء' }]);
+  };
+  var bg = document.getElementById('b-grades');
+  if (bg) bg.onclick = function () {
+    var gf = UI.modal('الدرجات والمعدل النهائي', '<div class="form">' +
+      '<label class="f">معدل الكورسات<input name="courses_avg" inputmode="decimal" placeholder="مثل 82.5" value="' + UI.esc(R.courses_avg || '') + '"></label>' +
+      '<label class="f">' + (phd ? 'درجة مناقشة الأطروحة' : 'درجة مناقشة الرسالة') + '<input name="defense_grade" inputmode="decimal" placeholder="مثل 88" value="' + UI.esc(R.defense_grade || '') + '"></label></div>' +
+      '<p class="formula" id="g-prev"></p>',
+      [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
+        var x = UI.formData(f);
+        await Api.call('saveResearch', { student_id: s.id, patch: { courses_avg: x.courses_avg, defense_grade: x.defense_grade }, baseUpdatedAt: R.updated_at });
+        reload('حُفظت الدرجات' + (finalGrade(s, x.courses_avg, x.defense_grade) ? '، والمعدل النهائي ' + finalGrade(s, x.courses_avg, x.defense_grade) : ''));
+      } }, { label: 'إلغاء' }]);
+    var prev = function () { gf.querySelector('#g-prev').innerHTML = formulaText(gf.courses_avg.value, gf.defense_grade.value); };
+    gf.addEventListener('input', prev); prev(); gf.courses_avg.focus();
   };
   var bc = document.getElementById('b-course');
   if (bc) bc.onclick = function () {

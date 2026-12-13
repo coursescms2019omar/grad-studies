@@ -4,7 +4,8 @@
 var _ACT = (typeof require !== 'undefined' && typeof module !== 'undefined')
   ? Object.assign({}, require('./schema.gen.js'), require('./timeline.js'), require('./arabic.js'), require('./records.js'))
   : { SCHEMA: SCHEMA, computeTimeline: computeTimeline, nextExtensionRange: nextExtensionRange, duplicateLevel: duplicateLevel,
-      recompute: recompute, nextCourseAttempt: nextCourseAttempt, applyEvent: applyEvent, settingsFromRows: settingsFromRows, listsFromRows: listsFromRows, continuityReturnsLeft: continuityReturnsLeft };
+      recompute: recompute, nextCourseAttempt: nextCourseAttempt, applyEvent: applyEvent, settingsFromRows: settingsFromRows, listsFromRows: listsFromRows, continuityReturnsLeft: continuityReturnsLeft,
+      finalGrade: finalGrade, parseGrade: parseGrade };
 
 var RELATED_SHEETS = ['courses', 'exams', 'research', 'extensions', 'events', 'letters'];
 
@@ -14,7 +15,12 @@ function _rel(db, id) {
   return { courses: by('courses'), exams: by('exams'), research: by('research')[0] || {}, extensions: by('extensions'), events: by('events'), letters: by('letters') };
 }
 function _find(db, id) { var s = db.students.filter(function (x) { return x.id === id; })[0]; if (!s) throw new Error('لم يُعثر على الطالب'); return s; }
-function _refresh(db, s, ctx) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), _settings(db), ctx.today), { updated_at: ctx.stamp(), updated_by: ctx.user }); }
+function _refresh(db, s, ctx) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), _settings(db), ctx.today), { updated_at: ctx.stamp(), updated_by: ctx.user }); _grade(db, s); }
+// The final grade follows the grades, the degree and the department, so it is worked out again on every change.
+function _grade(db, s) {
+  var r = db.research.filter(function (x) { return x.student_id === s.id; })[0];
+  if (r && (r.courses_avg || r.defense_grade || r.final_grade)) r.final_grade = _ACT.finalGrade(s, r.courses_avg, r.defense_grade);
+}
 function _audit(db, ctx, action, id, details) { db.audit.push({ at: ctx.stamp(), user: ctx.user || '', action: action, student_id: id || '', details: details || '' }); }
 function _checkVersion(rec, base) { if (base && rec.updated_at !== base) throw new Error('عدّل زميلك هذا السجل، أعد التحميل'); }
 function _title(k) { var c = _ACT.SCHEMA.sheets.students.columns.filter(function (x) { return x[0] === k; })[0]; return c ? c[1] : k; }
@@ -38,7 +44,7 @@ function studentRow(db, s, today) {
 
 function recomputeAll(db, today) {
   var st = _settings(db);
-  db.students.forEach(function (s) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), st, today)); });
+  db.students.forEach(function (s) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), st, today)); _grade(db, s); });
 }
 
 
@@ -193,6 +199,17 @@ function createActions() {
       if (r) _checkVersion(r, a.baseUpdatedAt);
       var merged = Object.assign({}, r || {}, a.patch);
       if (s.thesis_lang === 'إنجليزية' && !merged.english_letter_no && (merged.lang_delivery_date || merged.lang_evaluator)) throw new Error('يجب تسجيل كتاب الكتابة بالإنجليزية أولاً');
+      // Grades come after the defense; each is a number from 0 to 100 (kept as typed, without the Arabic digits).
+      ['courses_avg', 'defense_grade'].forEach(function (k) {
+        if (!(k in a.patch)) return;
+        var g = _ACT.parseGrade(a.patch[k]);
+        if (g === null) { a.patch[k] = ''; return; }
+        if (!merged.defense_date) throw new Error('تُدخل الدرجات بعد المناقشة: سجّل تاريخ المناقشة أولاً');
+        if (isNaN(g)) throw new Error('الدرجة يجب أن تكون رقماً، مثل 82.5');
+        if (g < 0 || g > 100) throw new Error('الدرجة بين 0 و100');
+        a.patch[k] = String(g);
+      });
+      delete a.patch.final_grade;
       if (!r) { r = { student_id: s.id }; db.research.push(r); }
       delete a.patch.student_id;
       Object.assign(r, a.patch, { updated_at: ctx.stamp(), updated_by: ctx.user });

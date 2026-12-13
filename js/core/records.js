@@ -70,6 +70,27 @@ function pendingFailDecision(student, events) {
   return !!last && last.new_status === 'مرقّن قيده' && last.reason === 'رسوب في الدور الثاني';
 }
 
+// Final grade after the defense (registration unit's sheet): units of the courses and of the thesis, by degree;
+// a PhD in mathematics weighs the courses more. The courses average is entered as one number.
+function gradeRule(student) {
+  if (student.degree === 'دكتوراه') return student.dept === 'الرياضيات' ? { courses: 28, thesis: 32, total: 60 } : { courses: 24, thesis: 36, total: 60 };
+  return { courses: 24, thesis: 12, total: 36 };
+}
+// A grade as typed: Arabic or Latin digits, «٫» «,» or «.» as the decimal mark. Empty → null, not a number → NaN.
+function parseGrade(v) {
+  if (v === null || v === undefined) return null;
+  var s = String(v).trim().replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[٫,]/g, '.');
+  if (!s) return null;
+  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+// (courses average × courses units + thesis grade × thesis units) ÷ total units, with three decimals; '' until both are in.
+function finalGrade(student, coursesAvg, thesisGrade) {
+  var c = parseGrade(coursesAvg), t = parseGrade(thesisGrade);
+  if (c === null || t === null || isNaN(c) || isNaN(t)) return '';
+  var r = gradeRule(student), x = (c * r.courses + t * r.thesis) / r.total;
+  return (Math.round((x + 1e-9) * 1000) / 1000).toFixed(3);
+}
+
 // A student may return with continuity twice in all (after a first and a second ترقين for failing); after that only ترقين.
 var MAX_CONTINUITY_RETURNS = 2;
 function continuityReturnsLeft(student, events) {
@@ -80,4 +101,4 @@ function continuityReturnsLeft(student, events) {
 // The shared password: at least 8 characters, letters and digits together, because the system's address is public.
 function strongPassword(p) { p = String(p || ''); return p.length >= 8 && /\d/.test(p) && /[^\d\s]/.test(p); }
 
-if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword, pendingFailDecision, continuityReturnsLeft, MAX_CONTINUITY_RETURNS };
+if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword, pendingFailDecision, continuityReturnsLeft, MAX_CONTINUITY_RETURNS, gradeRule, parseGrade, finalGrade };

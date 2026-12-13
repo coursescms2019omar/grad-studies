@@ -419,3 +419,6 @@ table.reg td{white-space:normal!important}
 .panel.decide .row{margin-bottom:10px}
 .btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
 .btn.danger:hover{filter:brightness(.93)}
+/* grades after the defense */
+.formula{margin:12px 0 0;color:var(--ink-2);font-size:14px}
+.num.final{color:var(--teal-ink,#0b6b75);font-size:17px}
