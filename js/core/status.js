@@ -10,7 +10,8 @@ function _coursesPassed(courses) {
 function deriveStatus(student, courses, exams, research, todayIso) {
   research = research || {};
   if (MANUAL_STATUSES.indexOf(student.status) >= 0) return student.status;
-  if (research.grad_order) return 'خريج';
+  // Graduated: the graduation order, or the final grade worked out after the defense.
+  if (research.grad_order || research.final_grade) return 'خريج';
   if (research.defense_date && research.defense_date <= todayIso) return 'ناقش';
   if (_coursesPassed(courses)) {
     if (student.degree === 'دكتوراه' && !(exams || []).some(function (e) { return e.result === 'ناجح'; })) return 'الامتحان الشامل';

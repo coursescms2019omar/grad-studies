@@ -15,7 +15,7 @@ function _rel(db, id) {
   return { courses: by('courses'), exams: by('exams'), research: by('research')[0] || {}, extensions: by('extensions'), events: by('events'), letters: by('letters') };
 }
 function _find(db, id) { var s = db.students.filter(function (x) { return x.id === id; })[0]; if (!s) throw new Error('لم يُعثر على الطالب'); return s; }
-function _refresh(db, s, ctx) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), _settings(db), ctx.today), { updated_at: ctx.stamp(), updated_by: ctx.user }); _grade(db, s); }
+function _refresh(db, s, ctx) { _grade(db, s); Object.assign(s, _ACT.recompute(s, _rel(db, s.id), _settings(db), ctx.today), { updated_at: ctx.stamp(), updated_by: ctx.user }); }
 // The final grade follows the grades, the degree and the department, so it is worked out again on every change.
 function _grade(db, s) {
   var r = db.research.filter(function (x) { return x.student_id === s.id; })[0];
@@ -44,7 +44,7 @@ function studentRow(db, s, today) {
 
 function recomputeAll(db, today) {
   var st = _settings(db);
-  db.students.forEach(function (s) { Object.assign(s, _ACT.recompute(s, _rel(db, s.id), st, today)); _grade(db, s); });
+  db.students.forEach(function (s) { _grade(db, s); Object.assign(s, _ACT.recompute(s, _rel(db, s.id), st, today)); });
 }
 
 
@@ -216,11 +216,15 @@ function createActions() {
       _refresh(db, s, ctx); _audit(db, ctx, 'خطوات البحث', s.id, Object.keys(a.patch).join('، ')); return r;
     },
     addExtension: function (db, a, ctx) {
-      var s = _find(db, a.student_id), range = pushExtension(db, s, Number(a.months), a.order_no, a.order_date, ctx);
+      var s = _find(db, a.student_id);
+      if (s.status === 'خريج') throw new Error('الطالب خريج: لا تمديد بعد التخرج');
+      var range = pushExtension(db, s, Number(a.months), a.order_no, a.order_date, ctx);
       _refresh(db, s, ctx); _audit(db, ctx, 'تمديد', s.id, a.months + ' أشهر'); return range;
     },
     addEvent: function (db, a, ctx) {
-      var s = _find(db, a.student_id), out = _ACT.applyEvent(s, a), back = a.new_status === 'عائد بالاستمرارية';
+      var s = _find(db, a.student_id);
+      if (s.status === 'خريج') throw new Error('الطالب خريج: لا يمكن تغيير حالته بعد التخرج');
+      var out = _ACT.applyEvent(s, a), back = a.new_status === 'عائد بالاستمرارية';
       if (back && !a.order_no) throw new Error('العودة بالاستمرارية تحتاج رقم الأمر الجامعي');
       if (back && _ACT.continuityReturnsLeft(s, db.events.filter(function (e) { return e.student_id === s.id; })) <= 0)
         throw new Error('عاد الطالب بالاستمرارية مرتين، وهذا هو الحد؛ لا يبقى إلا ترقين القيد');

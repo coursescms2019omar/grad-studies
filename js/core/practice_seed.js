@@ -91,8 +91,8 @@ function buildPractice(db, todayIso, ctx) {
         patch.defense_order = order('م'); patch.defense_order_date = add(start, 12 * Y - 2);
         patch.defense_date = kind === 'defended' ? add(todayIso, 0, -10 - i * 7) : add(start, 12 * Y - 1);
         if (kind === 'graduated') { patch.grad_order = order('خ'); patch.grad_order_date = add(start, 12 * Y + 1); }
-        // most of them already have their grades, so the final grade shows; a few wait for the office to enter them
-        if (chance(0.75)) { patch.courses_avg = String(70 + Math.floor(rnd() * 250) / 10); patch.defense_grade = String(75 + Math.floor(rnd() * 23)); }
+        // the graduates mostly have their grades and final grade; the defended ones wait for the office to enter them
+        if (kind === 'graduated' && chance(0.75)) { patch.courses_avg = String(70 + Math.floor(rnd() * 250) / 10); patch.defense_grade = String(75 + Math.floor(rnd() * 23)); }
       }
       A.saveResearch(db, { student_id: id, patch: patch }, ctx);
       if (kind === 'extended' || kind === 'extended2') A.addExtension(db, { student_id: id, months: 6, order_no: order('ت'), order_date: add(start, 12 * Y, -15) }, ctx);

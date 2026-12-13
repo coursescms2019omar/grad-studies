@@ -27,7 +27,9 @@ Views.student = async function (el, id) {
   var done = function (st) { return !!R[st[2][st[0] === 6 ? 2 : 0]] || (st[0] === 6 && !!R.defense_order); };
   var next = visible.filter(function (st) { return st[0] !== 2 && !done(st); })[0];
   var extInfo = t.extMonths ? 'المدة الأصلية تنتهي ' + UI.fmt(t.originalEnd) + '، ومُدِّدت ' + UI.months(t.extMonths) : 'بلا تمديد';
-  var statusOpts = s.status === 'مؤجل' ? ['عودة من التأجيل'] : s.status === 'مرقّن قيده' ? (backLeft ? ['عائد بالاستمرارية'] : []) :
+  // A graduate (graduation order, or the final grade after the defense) gets no extension and no status change.
+  var grad = s.status === 'خريج';
+  var statusOpts = grad ? [] : s.status === 'مؤجل' ? ['عودة من التأجيل'] : s.status === 'مرقّن قيده' ? (backLeft ? ['عائد بالاستمرارية'] : []) :
     ['مؤجل', 'مرقّن قيده', 'منسحب', 'منقول'];
 
   el.innerHTML = '<div class="stu">' +
@@ -39,7 +41,8 @@ Views.student = async function (el, id) {
     (s.special_case === 'نعم' ? '<span class="pill bad">استثناء الوزير</span>' : '') + '</div>' +
     '<div class="row"><a class="btn pri" href="#letters-' + encodeURIComponent(s.id) + '">' + Icon('file', 17) + 'إصدار كتاب</a>' +
     '<button class="btn" id="b-edit">' + Icon('edit', 17) + 'تعديل البيانات</button>' + (statusOpts.length ? '<button class="btn" id="b-status">' + Icon('swap', 17) + 'تغيير الحالة</button>' : '') + '</div></div></div></section>' +
-    '<section class="panel tl"><span class="small">المدة المتبقية</span><div class="big">' + UI.remHtml(t, s).replace('class="rem', 'style="font-size:26px" class="rem') + '</div>' +
+    '<section class="panel tl"><span class="small">' + (grad ? 'الحالة' : 'المدة المتبقية') + '</span><div class="big">' + (grad ? '<span class="rem c-green" style="font-size:26px">تخرّج' +
+      (R.final_grade ? '، المعدل <span class="num">' + UI.esc(R.final_grade) + '</span>' : '') + '</span>' : UI.remHtml(t, s).replace('class="rem', 'style="font-size:26px" class="rem')) + '</div>' +
     UI.bar(t, s, today) + '<div class="ends"><span>المباشرة ' + UI.fmt(s.start_date) + '</span><span>تنتهي ' + UI.fmt(t.currentEnd) + '</span></div>' +
     '<p class="small" style="margin:12px 0 0">' + extInfo + (t.postponeMonths ? '، وأُضيف ' + UI.months(t.postponeMonths) + ' تأجيلاً' : '') + '</p></section></div>' +
 
@@ -91,12 +94,13 @@ Views.student = async function (el, id) {
       '<p class="formula">' + formulaText(R.courses_avg, R.defense_grade) + '</p></section>' : '') +
 
     '<div class="grid2 sec">' +
-    '<section class="panel"><div class="panel-h"><h2>التمديدات</h2><button class="btn sm" id="b-ext">' + Icon('plus', 16) + 'تمديد</button></div>' +
+    '<section class="panel"><div class="panel-h"><h2>التمديدات</h2>' + (grad ? '' : '<button class="btn sm" id="b-ext">' + Icon('plus', 16) + 'تمديد</button>') + '</div>' +
     (d.extensions.length ? '<div class="info c2">' + d.extensions.map(function (x) {
       return '<div class="info-h">التمديد ' + ordM(x.seq) + '</div>' + box('المدة', UI.months(x.months) + (x.minister_exception === 'نعم' ? ' <span class="pill bad">استثناء وزاري</span>' : '')) +
         box('رقم الأمر', x.order_no ? '<span class="num">' + UI.esc(x.order_no) + '</span>' : '<span class="muted">—</span>') +
         box('من', '<span class="num">' + UI.fmt(x.from_date) + '</span>') + box('إلى', '<span class="num">' + UI.fmt(x.to_date) + '</span>'); }).join('') + '</div>'
-      : '<p class="empty">لا تمديدات. التمديد 3 أو 6 أو 12 شهراً ويبدأ من نهاية المدة الحالية.</p>') + '</section>' +
+      : '<p class="empty">' + (grad ? 'لا تمديدات.' : 'لا تمديدات. التمديد 3 أو 6 أو 12 شهراً ويبدأ من نهاية المدة الحالية.') + '</p>') +
+    (grad ? '<p class="muted small" style="margin:10px 0 0">الطالب خريج، فلا تمديد ولا تغيير حالة بعد التخرج.</p>' : '') + '</section>' +
     '<section class="panel"><h2>تغييرات الحالة</h2>' + (d.events.length ? '<div class="info c2">' + d.events.map(function (e) {
       return '<div class="info-h">' + UI.esc(e.new_status) + '</div>' + box('التاريخ', '<span class="num">' + UI.fmt(e.order_date || String(e.entered_at).slice(0, 10)) + '</span>') +
         box('رقم الأمر', e.order_no ? '<span class="num">' + UI.esc(e.order_no) + '</span>' : '<span class="muted">—</span>') +
@@ -188,7 +192,7 @@ Views.student = async function (el, id) {
     var gf = UI.modal('الدرجات والمعدل النهائي', '<div class="form">' +
       '<label class="f">معدل الكورسات<input name="courses_avg" inputmode="decimal" placeholder="مثل 82.5" value="' + UI.esc(R.courses_avg || '') + '"></label>' +
       '<label class="f">' + (phd ? 'درجة مناقشة الأطروحة' : 'درجة مناقشة الرسالة') + '<input name="defense_grade" inputmode="decimal" placeholder="مثل 88" value="' + UI.esc(R.defense_grade || '') + '"></label></div>' +
-      '<p class="formula" id="g-prev"></p>',
+      '<p class="formula" id="g-prev"></p><p class="muted" style="font-size:13.5px;margin:6px 0 0">بعد حفظ الدرجتين يُحسب المعدل النهائي ويصبح الطالب «خريج»، فلا يُسمح بعدها بالتمديد ولا بتغيير الحالة.</p>',
       [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
         var x = UI.formData(f);
         await Api.call('saveResearch', { student_id: s.id, patch: { courses_avg: x.courses_avg, defense_grade: x.defense_grade }, baseUpdatedAt: R.updated_at });
@@ -236,7 +240,8 @@ Views.student = async function (el, id) {
         } }, { label: 'إلغاء' }]);
     };
   });
-  document.getElementById('b-ext').onclick = function () {
+  var bx = document.getElementById('b-ext');
+  if (bx) bx.onclick = function () {
     var f = UI.modal('تمديد مدة الطالب', '<label class="f">المدة<select name="months" id="x-m"><option value="3">3 أشهر</option><option value="6">6 أشهر</option><option value="12">سنة (12 شهراً)</option></select></label>' +
       '<div class="form"><label class="f">رقم الأمر<input name="order_no"></label><label class="f">تاريخ الأمر<input name="order_date" type="date"></label></div><div id="x-prev" class="panel"></div>',
       [{ label: 'تسجيل التمديد', cls: 'pri', onClick: async function (f) {
