@@ -4,7 +4,7 @@
 var _ACT = (typeof require !== 'undefined' && typeof module !== 'undefined')
   ? Object.assign({}, require('./schema.gen.js'), require('./timeline.js'), require('./arabic.js'), require('./records.js'))
   : { SCHEMA: SCHEMA, computeTimeline: computeTimeline, nextExtensionRange: nextExtensionRange, duplicateLevel: duplicateLevel,
-      recompute: recompute, nextCourseAttempt: nextCourseAttempt, applyEvent: applyEvent, settingsFromRows: settingsFromRows, listsFromRows: listsFromRows };
+      recompute: recompute, nextCourseAttempt: nextCourseAttempt, applyEvent: applyEvent, settingsFromRows: settingsFromRows, listsFromRows: listsFromRows, continuityReturnsLeft: continuityReturnsLeft };
 
 var RELATED_SHEETS = ['courses', 'exams', 'research', 'extensions', 'events', 'letters'];
 
@@ -205,6 +205,8 @@ function createActions() {
     addEvent: function (db, a, ctx) {
       var s = _find(db, a.student_id), out = _ACT.applyEvent(s, a), back = a.new_status === 'عائد بالاستمرارية';
       if (back && !a.order_no) throw new Error('العودة بالاستمرارية تحتاج رقم الأمر الجامعي');
+      if (back && _ACT.continuityReturnsLeft(s, db.events.filter(function (e) { return e.student_id === s.id; })) <= 0)
+        throw new Error('عاد الطالب بالاستمرارية مرتين، وهذا هو الحد؛ لا يبقى إلا ترقين القيد');
       // A return with continuity always comes with an extension, recorded in the same step.
       if (back && [3, 6, 12].indexOf(Number(a.ext_months)) < 0) throw new Error('العودة بالاستمرارية تحتاج تمديداً إلزامياً: اختر مدته (3 أو 6 أو 12 شهراً)');
       db.events.push({ student_id: s.id, prev_status: s.status, new_status: a.new_status, reason: a.reason || '', order_no: a.order_no || '', order_date: a.order_date || '',

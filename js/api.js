@@ -47,6 +47,9 @@ var Api = (function () {
       throw new Error(out.error || 'حدث خطأ غير متوقع');
     }
     var fresh = out.fresh;
+    // Which students still have later saves waiting is decided now, when the answer arrives (not when it was sent):
+    // a save made meanwhile on the same student must not be hidden by this older answer.
+    if (typeof skipIds === 'function') skipIds = skipIds();
     if (fresh && window.App && App.db) {
       var keep = fresh.students && skipIds ? Object.assign({}, fresh, { students: fresh.students.filter(function (f) { return !skipIds[f.id]; }) }) : fresh;
       App.saves = (App.saves || 0) + 1; applyFresh(App.db, keep); App.rows = null; App.boot = App.computeBoot();
@@ -107,8 +110,8 @@ var Api = (function () {
     if (running) return; running = true;
     var tries = 0;
     while (queue.length) {
-      var w = queue[0], later = {};
-      queue.slice(1).forEach(function (q) { Object.keys(q.local).forEach(function (id) { later[id] = 1; }); });
+      var w = queue[0];
+      var later = function () { var ids = {}; queue.slice(1).forEach(function (q) { Object.keys(q.local).forEach(function (id) { ids[id] = 1; }); }); return ids; };
       remap(w);
       try { var out = await send(w.action, w.data, later); }
       catch (e) {

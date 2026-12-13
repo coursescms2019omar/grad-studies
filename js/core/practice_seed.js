@@ -11,9 +11,9 @@ var PRACTICE_PLAN = [
   // [degree, how many, situation]
   ['دبلوم عالي', 6, 'courses'], ['دبلوم عالي', 4, 'soon'], ['دبلوم عالي', 2, 'ended'], ['دبلوم عالي', 2, 'extended'],
   ['دبلوم عالي', 3, 'graduated'], ['دبلوم عالي', 1, 'withdrawn'],
-  ['ماجستير', 8, 'courses'], ['ماجستير', 2, 'resit'], ['ماجستير', 8, 'research'], ['ماجستير', 7, 'soon'], ['ماجستير', 4, 'ended'],
+  ['ماجستير', 8, 'courses'], ['ماجستير', 2, 'resit'], ['ماجستير', 7, 'research'], ['ماجستير', 7, 'soon'], ['ماجستير', 4, 'ended'],
   ['ماجستير', 5, 'extended'], ['ماجستير', 2, 'extended2'], ['ماجستير', 4, 'defended'], ['ماجستير', 4, 'graduated'],
-  ['ماجستير', 2, 'postponed'], ['ماجستير', 1, 'terminated'], ['ماجستير', 1, 'terminatedFinal'], ['ماجستير', 1, 'returned'], ['ماجستير', 1, 'transferred'],
+  ['ماجستير', 2, 'postponed'], ['ماجستير', 1, 'terminated'], ['ماجستير', 1, 'terminatedFinal'], ['ماجستير', 1, 'returned'], ['ماجستير', 1, 'exhausted'], ['ماجستير', 1, 'transferred'],
   ['دكتوراه', 6, 'courses'], ['دكتوراه', 4, 'exam'], ['دكتوراه', 1, 'examFailed'], ['دكتوراه', 7, 'research'], ['دكتوراه', 4, 'soon'],
   ['دكتوراه', 2, 'ended'], ['دكتوراه', 3, 'extended'], ['دكتوراه', 2, 'defended'], ['دكتوراه', 2, 'graduated'], ['دكتوراه', 1, 'postponed']
 ];
@@ -43,7 +43,7 @@ function buildPractice(db, todayIso, ctx) {
         exam: add(todayIso, -11, -i * 9), examFailed: add(todayIso, -13), research: add(todayIso, -12 * Y + 7 + Math.floor(rnd() * 5)),
         soon: add(todayIso, -12 * Y + 1 + (i % 3), -3 - i), ended: add(todayIso, -12 * Y - 1 - i, -5), extended: add(todayIso, -12 * Y - 2 - (i % 2), -4),
         extended2: add(todayIso, -12 * Y - 8, -6), defended: add(todayIso, -12 * Y + 1, -20 - i * 6), graduated: add(todayIso, -12 * Y - 6 - i * 2),
-        postponed: add(todayIso, -12 * Y + 9), withdrawn: add(todayIso, -4), terminated: add(todayIso, -12), terminatedFinal: add(todayIso, -12, -9), returned: add(todayIso, -13),
+        postponed: add(todayIso, -12 * Y + 9), withdrawn: add(todayIso, -4), terminated: add(todayIso, -12), terminatedFinal: add(todayIso, -12, -9), returned: add(todayIso, -13), exhausted: add(todayIso, -22),
         transferred: add(todayIso, -6)
       }[kind];
       var male = chance(0.5), dept = pick(depts), specs = L.spec_exact && L.spec_exact[dept];
@@ -59,6 +59,13 @@ function buildPractice(db, todayIso, ctx) {
       if (kind === 'transferred') {
         A.addEvent(db, { student_id: id, new_status: 'منقول', reason: 'نقل إلى جامعة أخرى', order_no: order('ن'), order_date: add(todayIso, -2) }, ctx); continue; }
       if (kind === 'resit') { A.saveCourses(db, { items: [{ student_id: id, course1: 'ناجح', course2: 'مكمل' }] }, ctx); continue; }
+      if (kind === 'exhausted') {   // failed three times, came back twice: only ترقين is left, waiting for the decision
+        for (var round = 0; round < 3; round++) {
+          A.saveCourses(db, { items: [{ student_id: id, course1: 'مكمل', course2: 'ناجح', round2: 'راسب' }] }, ctx);
+          if (round < 2) A.addEvent(db, { student_id: id, new_status: 'عائد بالاستمرارية', reason: 'رسوب في الدور الثاني', order_no: order('ج'), order_date: add(start, 8 + round * 6), ext_months: 6 }, ctx);
+        }
+        continue;
+      }
       if (kind === 'terminated' || kind === 'terminatedFinal' || kind === 'returned') {
         A.saveCourses(db, { items: [{ student_id: id, course1: 'مكمل', course2: 'ناجح', round2: 'راسب' }] }, ctx);
         // terminated: waits for the office's decision; terminatedFinal: ترقين confirmed; returned: back with a mandatory extension.

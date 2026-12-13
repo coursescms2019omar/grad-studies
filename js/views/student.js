@@ -22,12 +22,12 @@ Views.student = async function (el, id) {
   var rules = researchStepRules(s, R), phd = s.degree === 'دكتوراه';
   var inCourses = ['مرحلة الكورسات', 'عائد بالاستمرارية'].indexOf(s.status) >= 0;
   // Terminated by the program for failing the second round, and nothing recorded since: the result can still be corrected.
-  var autoFail = pendingFailDecision(s, d.events);
+  var autoFail = pendingFailDecision(s, d.events), backLeft = continuityReturnsLeft(s, d.events);
   var visible = STEPS.filter(function (st) { return rules.visibleSteps.indexOf(st[0]) >= 0; });
   var done = function (st) { return !!R[st[2][st[0] === 6 ? 2 : 0]] || (st[0] === 6 && !!R.defense_order); };
   var next = visible.filter(function (st) { return st[0] !== 2 && !done(st); })[0];
   var extInfo = t.extMonths ? 'المدة الأصلية تنتهي ' + UI.fmt(t.originalEnd) + '، ومُدِّدت ' + UI.months(t.extMonths) : 'بلا تمديد';
-  var statusOpts = s.status === 'مؤجل' ? ['عودة من التأجيل'] : s.status === 'مرقّن قيده' ? ['عائد بالاستمرارية'] :
+  var statusOpts = s.status === 'مؤجل' ? ['عودة من التأجيل'] : s.status === 'مرقّن قيده' ? (backLeft ? ['عائد بالاستمرارية'] : []) :
     ['مؤجل', 'مرقّن قيده', 'منسحب', 'منقول'];
 
   el.innerHTML = '<div class="stu">' +
@@ -38,15 +38,17 @@ Views.student = async function (el, id) {
     (s.incomplete === 'نعم' ? '<span class="pill warn">ناقص: ' + [!s.gender ? 'الجنس' : '', !s.mother ? 'اسم الأم' : ''].filter(Boolean).join('، ') + '</span>' : '') +
     (s.special_case === 'نعم' ? '<span class="pill bad">استثناء الوزير</span>' : '') + '</div>' +
     '<div class="row"><a class="btn pri" href="#letters-' + encodeURIComponent(s.id) + '">' + Icon('file', 17) + 'إصدار كتاب</a>' +
-    '<button class="btn" id="b-edit">' + Icon('edit', 17) + 'تعديل البيانات</button><button class="btn" id="b-status">' + Icon('swap', 17) + 'تغيير الحالة</button></div></div></div></section>' +
+    '<button class="btn" id="b-edit">' + Icon('edit', 17) + 'تعديل البيانات</button>' + (statusOpts.length ? '<button class="btn" id="b-status">' + Icon('swap', 17) + 'تغيير الحالة</button>' : '') + '</div></div></div></section>' +
     '<section class="panel tl"><span class="small">المدة المتبقية</span><div class="big">' + UI.remHtml(t, s).replace('class="rem', 'style="font-size:26px" class="rem') + '</div>' +
     UI.bar(t, s, today) + '<div class="ends"><span>المباشرة ' + UI.fmt(s.start_date) + '</span><span>تنتهي ' + UI.fmt(t.currentEnd) + '</span></div>' +
     '<p class="small" style="margin:12px 0 0">' + extInfo + (t.postponeMonths ? '، وأُضيف ' + UI.months(t.postponeMonths) + ' تأجيلاً' : '') + '</p></section></div>' +
 
     // Failed the second round: the office decides here, ترقين (end of the relationship) or a return with continuity.
     (autoFail ? '<section class="panel decide" role="alert"><h2>' + Icon('alert', 20) + 'رسب في الدور الثاني: يجب اتخاذ قرار</h2>' +
-      '<p>قيد الطالب مرقّن الآن. اختر أحد الأمرين حسب الأمر الجامعي:</p><div class="row">' +
-      '<button class="btn danger" id="d-end">ترقين القيد وإنهاء العلاقة</button><button class="btn pri" id="d-back">عائد بالاستمرارية مع تمديد</button></div>' +
+      (backLeft ? '<p>قيد الطالب مرقّن الآن. اختر أحد الأمرين حسب الأمر الجامعي. بقي له حق العودة بالاستمرارية ' + (backLeft === 2 ? 'مرتين' : 'مرة واحدة') + '.</p>'
+        : '<p>عاد الطالب بالاستمرارية مرتين، وهذا هو الحد، فلا يبقى إلا ترقين القيد وإنهاء العلاقة.</p>') + '<div class="row">' +
+      '<button class="btn danger" id="d-end">ترقين القيد وإنهاء العلاقة</button>' +
+      (backLeft ? '<button class="btn pri" id="d-back">عائد بالاستمرارية مع تمديد (' + (backLeft === 2 ? 'المرة الأولى' : 'المرة الثانية والأخيرة') + ')</button>' : '') + '</div>' +
       '<p class="muted small">إذا أُدخلت النتيجة خطأً، صحّحها من «تعديل النتيجة» في قسم نتائج الكورسات فيعود الطالب إلى مرحلته.</p></section>' : '') +
     '<section class="panel"><h2>البيانات الأساسية</h2><div class="info">' + INFO_GROUPS.map(function (g) {
       var cell = function (k, wide) { return '<div class="it' + (wide ? ' wide' : '') + '"><span>' + T(k) + '</span><div>' + val(k, s[k]) + '</div></div>'; };
@@ -122,7 +124,8 @@ Views.student = async function (el, id) {
         await Api.call('updateStudent', { id: s.id, patch: patch, baseUpdatedAt: s.updated_at }); reload('حُفظت البيانات');
       } }, { label: 'إلغاء' }]);
   };
-  document.getElementById('b-status').onclick = function () {
+  var bs = document.getElementById('b-status');
+  if (bs) bs.onclick = function () {
     var f = UI.modal('تغيير حالة الطالب', '<label class="f">الحالة الجديدة<select name="new_status" id="ev-st">' + UI.options(statusOpts) + '</select></label>' +
       '<label class="f" id="ev-pt">نوع التأجيل<select name="postpone_type"><option value="كورس">كورس — يضيف 6 أشهر</option><option value="سنة">سنة — يضيف 12 شهراً</option></select></label>' +
       '<label class="f">السبب<input name="reason"></label><div class="form"><label class="f">رقم الأمر<input name="order_no"></label><label class="f">تاريخ الأمر<input name="order_date" type="date"></label></div>' +
@@ -154,7 +157,7 @@ Views.student = async function (el, id) {
       } }, { label: 'إلغاء' }]);
   };
   if (dBack) dBack.onclick = function () {
-    UI.modal('عائد بالاستمرارية مع تمديد إلزامي', orderFields +
+    UI.modal('عائد بالاستمرارية مع تمديد إلزامي — ' + (backLeft === 2 ? 'المرة الأولى' : 'المرة الثانية والأخيرة'), orderFields +
       '<div class="form"><label class="f">مدة التمديد الإلزامي<select name="ext_months"><option value="6" selected>6 أشهر</option><option value="3">3 أشهر</option><option value="12">12 شهراً</option></select></label>' +
       '<label class="f">رقم أمر التمديد (إن اختلف)<input name="ext_order_no"></label></div>' +
       '<p class="muted" style="font-size:13.5px;margin:0">يعود إلى مرحلة الكورسات ويعيدها كمحاولة ثانية، ويُسجَّل التمديد معه فيتغيّر تاريخ انتهاء مدته.</p>',

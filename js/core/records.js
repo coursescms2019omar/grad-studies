@@ -70,7 +70,14 @@ function pendingFailDecision(student, events) {
   return !!last && last.new_status === 'مرقّن قيده' && last.reason === 'رسوب في الدور الثاني';
 }
 
+// A student may return with continuity twice in all (after a first and a second ترقين for failing); after that only ترقين.
+var MAX_CONTINUITY_RETURNS = 2;
+function continuityReturnsLeft(student, events) {
+  var used = (events || []).filter(function (e) { return (e.student_id === undefined || e.student_id === student.id) && e.new_status === 'عائد بالاستمرارية'; }).length;
+  return Math.max(0, MAX_CONTINUITY_RETURNS - used);
+}
+
 // The shared password: at least 8 characters, letters and digits together, because the system's address is public.
 function strongPassword(p) { p = String(p || ''); return p.length >= 8 && /\d/.test(p) && /[^\d\s]/.test(p); }
 
-if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword, pendingFailDecision };
+if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword, pendingFailDecision, continuityReturnsLeft, MAX_CONTINUITY_RETURNS };
