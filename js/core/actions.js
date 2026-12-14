@@ -209,6 +209,8 @@ function createActions() {
         if (g < 0 || g > 100) throw new Error('الدرجة بين 0 و100');
         a.patch[k] = String(g);
       });
+      var after = Object.assign({}, merged, a.patch);
+      if (!after.defense_date && (after.courses_avg || after.defense_grade)) throw new Error('لا يُحذف تاريخ المناقشة والدرجات مسجّلة: احذف الدرجات أولاً');
       delete a.patch.final_grade;
       if (!r) { r = { student_id: s.id }; db.research.push(r); }
       delete a.patch.student_id;

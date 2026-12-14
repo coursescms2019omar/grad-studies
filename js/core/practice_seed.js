@@ -19,7 +19,8 @@ var PRACTICE_PLAN = [
 ];
 
 function buildPractice(db, todayIso, ctx) {
-  var A = _PS.createActions(), L = _PS.listsFromRows(db.lists || []), seed = 7121;
+  // A different sequence for each batch already in the sheet, so the menu can be used again without repeating anyone.
+  var A = _PS.createActions(), L = _PS.listsFromRows(db.lists || []), seed = 7121 + 97 * db.students.length;
   var rnd = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   var pick = function (a) { return a[Math.floor(rnd() * a.length)]; }, chance = function (p) { return rnd() < p; };
   var M = ['محمد', 'أحمد', 'علي', 'حسين', 'عمر', 'يوسف', 'إبراهيم', 'خالد', 'مصطفى', 'سيف', 'زيد', 'حيدر', 'ياسر', 'عبد الله', 'مهند', 'أنس', 'بلال', 'فراس', 'وسام', 'رائد', 'ليث', 'سعد', 'باسل', 'معاذ', 'قتيبة', 'نزار'];
@@ -30,6 +31,7 @@ function buildPractice(db, todayIso, ctx) {
     'حلول تقريبية لمعادلات تكاملية غير خطية', 'تشفير الصور بالأنظمة الفوضوية', 'تحليل المشاعر للنصوص العربية', 'جدولة الإنتاج بالخوارزميات الجينية', 'التعرف على الكلام العربي', 'أمن إنترنت الأشياء'];
   var depts = (L.dept && L.dept.length) ? L.dept : ['علوم الحاسوب'];
   var years = { 'دبلوم عالي': 1, 'ماجستير': 2, 'دكتوراه': 3 }, used = {}, ids = [];
+  db.students.forEach(function (s) { used[s.name] = 1; });
   var add = function (iso, months, days) { var d = _PS.addMonths(iso, months); if (!days) return d; var t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + days); return t.toISOString().slice(0, 10); };
   var nameOf = function (male) { for (;;) { var n = [male ? pick(M) : pick(F), pick(M), pick(M), pick(FAM)].join(' '); if (!used[n]) { used[n] = 1; return n; } } };
   var order = function (p) { return p + '/' + (100 + Math.floor(rnd() * 900)); };

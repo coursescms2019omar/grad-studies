@@ -421,4 +421,4 @@ table.reg td{white-space:normal!important}
 .btn.danger:hover{filter:brightness(.93)}
 /* grades after the defense */
 .formula{margin:12px 0 0;color:var(--ink-2);font-size:14px}
-.num.final{color:var(--teal-ink,#0b6b75);font-size:17px}
+.num.final{color:#0b6b75;font-size:17px}
