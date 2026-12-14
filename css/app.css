@@ -171,7 +171,7 @@ table.res td:last-child .btn{min-width:74px}
 .gone-line b{margin-inline-end:4px;white-space:nowrap;flex:none}
 .gone-chips{display:flex;flex-wrap:nowrap;gap:8px;overflow:hidden;min-width:0;flex:1}
 .gone-line .cnt{flex:none}
-.gone-more{flex:none;margin:0;width:auto;padding:0 12px}
+.gone-line .gone-more{flex:none;margin:0;width:auto;padding:0 12px}
 .ph-tight{margin-bottom:14px}
 .h1-sub{font-size:14.5px;color:var(--mute);margin-inline-start:10px;white-space:nowrap}
 .gone-line a{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink);background:var(--dead-soft);border-radius:6px;padding:3px 10px;font-size:13.5px}
@@ -390,7 +390,7 @@ th,td{padding:8px 10px}
 table.reg td{white-space:normal!important}
 }
 @media(max-width:600px){.h1-sub{display:block;margin:6px 0 0;white-space:normal}}
-@media(max-width:600px){.gone-line{flex-wrap:wrap}.gone-chips{order:3;flex-basis:100%}.gone-more{margin-inline-start:auto}}
+@media(max-width:600px){.gone-line{flex-wrap:wrap}.gone-chips{order:3;flex-basis:100%}.gone-line .gone-more{margin-inline-start:auto}}
 
 .weak-pass{display:flex;align-items:flex-start;gap:10px;background:var(--bad-soft);color:var(--bad);border:1px solid #f3c4c4;border-radius:var(--r);padding:10px 14px;margin-bottom:14px;font-size:14.5px}
 .weak-pass a{color:var(--bad);text-decoration:underline}
@@ -422,3 +422,4 @@ table.reg td{white-space:normal!important}
 /* grades after the defense */
 .formula{margin:12px 0 0;color:var(--ink-2);font-size:14px}
 .num.final{color:#0b6b75;font-size:17px}
+.c-none{padding:18px 16px;margin:0;text-align:center}

@@ -1,16 +1,17 @@
 // Course results for the students in the courses stage, saved one student at a time with the button on the row.
 // Both courses are entered together at the end of the second course (ناجح or مكمل); the second round (ناجح or راسب)
 // opens for a resit. Failing the second round takes the office to the student page to decide: ترقين or a return.
-var CourseFilter = { dept: '', degree: '' };
+var CourseFilter = { dept: '', degree: '', q: '' };
 Views.courses = async function (el) {
   var sheet = await Api.call('courseSheet'), L = App.boot.lists, F = CourseFilter;
   el.innerHTML = '<div class="ph"><div><h1>إدخال نتائج الكورسات</h1></div></div>' +
     '<section class="tbl"><div class="tbar">' +
+    '<label class="search">' + Icon('search', 17) + '<input id="c-q" type="search" placeholder="بحث بالاسم" aria-label="بحث بالاسم" value="' + UI.esc(F.q) + '"></label>' +
     '<select id="c-dept" aria-label="القسم">' + UI.options(L.dept, F.dept, 'كل الأقسام') + '</select>' +
     '<select id="c-degree" aria-label="الشهادة">' + UI.options(L.degree, F.degree, 'كل الشهادات') + '</select>' +
     '<span class="count" id="c-count"></span></div>' +
     '<div class="scroll"><table class="stack res"><thead><tr><th>اسم الطالب</th><th>المحاولة</th><th>الكورس الأول</th><th>الكورس الثاني</th><th>الدور الثاني</th><th>حفظ</th></tr></thead>' +
-    '<tbody id="c-body"></tbody></table></div></section>';
+    '<tbody id="c-body"></tbody></table><p class="muted c-none" id="c-none" hidden>لا يوجد طالب بهذا الاسم في القائمة</p></div></section>';
   var data = {};
   var pick = function (id, k) { return el.querySelector('select[data-id="' + id + '"][data-k="' + k + '"]'); };
   var btn = function (id) { return el.querySelector('button[data-save="' + id + '"]'); };
@@ -19,7 +20,6 @@ Views.courses = async function (el) {
     var list = sheet.filter(function (r) { var s = r.student; return (!F.dept || s.dept === F.dept) && (!F.degree || s.degree === F.degree); });
     list.sort(function (a, b) { return a.student.name.localeCompare(b.student.name, 'ar'); });
     data = {};
-    document.getElementById('c-count').innerHTML = 'عدد الطلبة: <span class="num">' + list.length + '</span>';
     document.getElementById('c-body').innerHTML = list.map(function (g) {
       var s = g.student, old = g.current, id = UI.esc(s.id);
       data[s.id] = { attempt: g.attempt, orig: [old.course1 || '', old.course2 || '', old.round2 || ''], name: s.name };
@@ -29,7 +29,14 @@ Views.courses = async function (el) {
         '<td data-l="الكورس الأول">' + sel('course1', 'الكورس الأول', old.course1) + '</td><td data-l="الكورس الثاني">' + sel('course2', 'الكورس الثاني', old.course2) + '</td>' +
         '<td data-l="الدور الثاني">' + sel('round2', 'الدور الثاني', old.round2) + '</td>' +
         '<td data-l="حفظ"><button type="button" class="btn sm pri" data-save="' + id + '" disabled aria-label="حفظ نتيجة ' + UI.esc(s.name) + '">حفظ</button></td></tr>'; }).join('');
-    Object.keys(data).forEach(syncRow);
+    Object.keys(data).forEach(syncRow); find();
+  }
+  // The name search hides rows instead of drawing the table again, so choices not saved yet stay in place.
+  function find() {
+    var n = 0;
+    el.querySelectorAll('#c-body tr[data-row]').forEach(function (tr) { tr.hidden = !!F.q && !matchesSearch(data[tr.dataset.row].name, F.q); if (!tr.hidden) n++; });
+    document.getElementById('c-count').innerHTML = 'عدد الطلبة: <span class="num">' + n + '</span>';
+    document.getElementById('c-none').hidden = !(F.q && !n);
   }
   function syncRow(id) {
     var c1 = pick(id, 'course1'), c2 = pick(id, 'course2'), r2 = pick(id, 'round2');
@@ -59,5 +66,6 @@ Views.courses = async function (el) {
   });
   document.getElementById('c-dept').onchange = function (e) { F.dept = e.target.value; sheet = App.readLocal('courseSheet', {}); draw(); };
   document.getElementById('c-degree').onchange = function (e) { F.degree = e.target.value; sheet = App.readLocal('courseSheet', {}); draw(); };
+  document.getElementById('c-q').oninput = function (e) { F.q = e.target.value; find(); };
   draw();
 };
