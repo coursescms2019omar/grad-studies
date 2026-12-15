@@ -64,10 +64,24 @@ function applyEvent(student, ev) {
 
 // Failed the second round and nothing decided yet: the office must choose ترقين (end of the relationship) or a return
 // with continuity (عائد بالاستمرارية) with a mandatory extension. Events are in the order they were recorded.
-function pendingFailDecision(student, events) {
-  if (!student || student.status !== 'مرقّن قيده') return false;
+var COURSE_FAIL_REASON = 'رسوب في الدور الثاني', EXAM_FAIL_REASON = 'رسوب في الامتحان الشامل مرتين';
+// What the automatic ترقين waits for: 'courses' (failed round 2: ترقين or a return with a mandatory extension) or
+// 'exam' (failed the comprehensive exam twice: a mandatory return on the first start, no extension). null = nothing pending.
+function pendingDecisionKind(student, events) {
+  if (!student || student.status !== 'مرقّن قيده') return null;
   var last = (events || []).filter(function (e) { return e.student_id === undefined || e.student_id === student.id; }).slice(-1)[0];
-  return !!last && last.new_status === 'مرقّن قيده' && last.reason === 'رسوب في الدور الثاني';
+  if (!last || last.new_status !== 'مرقّن قيده') return null;
+  return last.reason === COURSE_FAIL_REASON ? 'courses' : last.reason === EXAM_FAIL_REASON ? 'exam' : null;
+}
+function pendingFailDecision(student, events) { return !!pendingDecisionKind(student, events); }
+
+// Two exam attempts per cycle; every automatic ترقين for the exam closes a cycle of two, and a return opens a new one.
+var MAX_EXAM_ATTEMPTS = 2;
+function examAttemptsLeft(student, exams, events) {
+  var mine = function (e) { return e.student_id === undefined || e.student_id === student.id; };
+  var cycles = (events || []).filter(function (e) { return mine(e) && e.new_status === 'مرقّن قيده' && e.reason === EXAM_FAIL_REASON; }).length;
+  var used = (exams || []).filter(mine).length - MAX_EXAM_ATTEMPTS * cycles;
+  return Math.max(0, MAX_EXAM_ATTEMPTS - Math.max(0, used));
 }
 
 // Final grade after the defense (registration unit's sheet): units of the courses and of the thesis, by degree;
@@ -101,4 +115,4 @@ function continuityReturnsLeft(student, events) {
 // The shared password: at least 8 characters, letters and digits together, because the system's address is public.
 function strongPassword(p) { p = String(p || ''); return p.length >= 8 && /\d/.test(p) && /[^\d\s]/.test(p); }
 
-if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword, pendingFailDecision, continuityReturnsLeft, MAX_CONTINUITY_RETURNS, gradeRule, parseGrade, finalGrade };
+if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword, pendingFailDecision, pendingDecisionKind, examAttemptsLeft, COURSE_FAIL_REASON, EXAM_FAIL_REASON, MAX_EXAM_ATTEMPTS, continuityReturnsLeft, MAX_CONTINUITY_RETURNS, gradeRule, parseGrade, finalGrade };

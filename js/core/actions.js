@@ -2,10 +2,11 @@
 // The demo page keeps db in the browser; Apps Script loads it from the Google Sheet and writes the changes back.
 // File storage (templates), sessions and tokens stay with each host; everything else lives here once.
 var _ACT = (typeof require !== 'undefined' && typeof module !== 'undefined')
-  ? Object.assign({}, require('./schema.gen.js'), require('./timeline.js'), require('./arabic.js'), require('./records.js'))
+  ? Object.assign({}, require('./schema.gen.js'), require('./timeline.js'), require('./arabic.js'), require('./records.js'), require('./status.js'))
   : { SCHEMA: SCHEMA, computeTimeline: computeTimeline, nextExtensionRange: nextExtensionRange, duplicateLevel: duplicateLevel,
       recompute: recompute, nextCourseAttempt: nextCourseAttempt, applyEvent: applyEvent, settingsFromRows: settingsFromRows, listsFromRows: listsFromRows, continuityReturnsLeft: continuityReturnsLeft,
-      finalGrade: finalGrade, parseGrade: parseGrade };
+      finalGrade: finalGrade, parseGrade: parseGrade, pendingDecisionKind: pendingDecisionKind, examAttemptsLeft: examAttemptsLeft,
+      researchClosedReason: researchClosedReason, EXAM_FAIL_REASON: EXAM_FAIL_REASON };
 
 var RELATED_SHEETS = ['courses', 'exams', 'research', 'extensions', 'events', 'letters'];
 
@@ -188,14 +189,47 @@ function createActions() {
       });
       return { saved: (a.items || []).length };
     },
+    // The PhD comprehensive exam (the director's rules): two attempts per cycle after passing the courses. A second «راسب»
+    // in the cycle → automatic ترقين that waits for the mandatory return on the first start (see addEvent).
+    // With «attempt», the last attempt is corrected (a typo must not force a return); before any return only.
     saveExam: function (db, a, ctx) {
-      var s = _find(db, a.student_id), n = db.exams.filter(function (e) { return e.student_id === s.id; }).length;
+      var s = _find(db, a.student_id), EXAM = _ACT.EXAM_FAIL_REASON;
+      var mine = function () { return db.exams.filter(function (e) { return e.student_id === s.id; }); };
+      var evs = function () { return db.events.filter(function (e) { return e.student_id === s.id; }); };
+      if (s.degree !== 'دكتوراه') throw new Error('الامتحان الشامل لطلبة الدكتوراه فقط');
+      if (s.status === 'خريج') throw new Error('الطالب خريج: لا يُعدَّل امتحانه بعد التخرج');
       if (!a.exam_date || !a.result) throw new Error('أدخل تاريخ الامتحان ونتيجته');
-      db.exams.push({ student_id: s.id, attempt: n + 1, exam_date: a.exam_date, result: a.result, entered_at: ctx.stamp(), entered_by: ctx.user });
-      _refresh(db, s, ctx); _audit(db, ctx, 'الامتحان الشامل', s.id, a.result); return s;
+      if (a.result !== 'ناجح' && a.result !== 'راسب') throw new Error('نتيجة الامتحان ناجح أو راسب');
+      var kind = _ACT.pendingDecisionKind(s, evs()), rec;
+      if (a.attempt) {
+        var last = mine().reduce(function (x, e) { return !x || Number(e.attempt) > Number(x.attempt) ? e : x; }, null);
+        if (!last || Number(a.attempt) !== Number(last.attempt)) throw new Error('يُعدَّل آخر امتحان فقط');
+        if (kind !== 'exam' && _ACT.examAttemptsLeft(s, mine(), evs()) === 2) throw new Error('لا يُعدَّل امتحان قبل تسجيل العودة بالاستمرارية');
+        rec = Object.assign(last, { exam_date: a.exam_date, result: a.result, entered_at: ctx.stamp(), entered_by: ctx.user });
+        if (kind === 'exam' && a.result === 'ناجح') {
+          var lastEv = evs().slice(-1)[0];
+          db.events.splice(db.events.indexOf(lastEv), 1); s.status = lastEv.prev_status || 'الامتحان الشامل';
+        }
+      } else {
+        if (s.status !== 'الامتحان الشامل') {
+          if (mine().some(function (e) { return e.result === 'ناجح'; })) throw new Error('نجح الطالب في الامتحان الشامل');
+          if (kind === 'exam') throw new Error('رسب الطالب في المحاولتين: سجّل العودة بالاستمرارية أولاً');
+          if (['مرحلة الكورسات', 'عائد بالاستمرارية'].indexOf(s.status) >= 0) throw new Error('يُسجَّل الامتحان الشامل بعد اجتياز الكورسات');
+          throw new Error('لا يُسجَّل امتحان والطالب «' + s.status + '»');
+        }
+        rec = { student_id: s.id, attempt: mine().length + 1, exam_date: a.exam_date, result: a.result, entered_at: ctx.stamp(), entered_by: ctx.user };
+        db.exams.push(rec);
+      }
+      if (rec.result === 'راسب' && s.status !== 'مرقّن قيده' && _ACT.examAttemptsLeft(s, mine(), evs()) === 0) {
+        db.events.push({ student_id: s.id, prev_status: s.status, new_status: 'مرقّن قيده', reason: EXAM, order_no: '', order_date: '',
+          postpone_type: '', postpone_months: 0, entered_at: ctx.stamp(), entered_by: ctx.user });
+        s.status = 'مرقّن قيده';
+      }
+      _refresh(db, s, ctx); _audit(db, ctx, 'الامتحان الشامل', s.id, (a.attempt ? 'تعديل: ' : '') + a.result); return s;
     },
     saveResearch: function (db, a, ctx) {
-      var s = _find(db, a.student_id), r = db.research.filter(function (x) { return x.student_id === s.id; })[0];
+      var s = _find(db, a.student_id), r = db.research.filter(function (x) { return x.student_id === s.id; })[0], rl = _rel(db, s.id);
+      var closed = _ACT.researchClosedReason(s, rl.courses, rl.exams); if (closed) throw new Error(closed);
       if (r) _checkVersion(r, a.baseUpdatedAt);
       var merged = Object.assign({}, r || {}, a.patch);
       if (s.thesis_lang === 'إنجليزية' && !merged.english_letter_no && (merged.lang_delivery_date || merged.lang_evaluator)) throw new Error('يجب تسجيل كتاب الكتابة بالإنجليزية أولاً');
@@ -226,20 +260,25 @@ function createActions() {
     addEvent: function (db, a, ctx) {
       var s = _find(db, a.student_id);
       if (s.status === 'خريج') throw new Error('الطالب خريج: لا يمكن تغيير حالته بعد التخرج');
-      var out = _ACT.applyEvent(s, a), back = a.new_status === 'عائد بالاستمرارية';
+      var out = _ACT.applyEvent(s, a), back = a.new_status === 'عائد بالاستمرارية', mineEv = db.events.filter(function (e) { return e.student_id === s.id; });
+      // After failing the comprehensive exam twice the return is mandatory and on the first start: no extension.
+      var onFirstStart = back && _ACT.pendingDecisionKind(s, mineEv) === 'exam';
       if (back && !a.order_no) throw new Error('العودة بالاستمرارية تحتاج رقم الأمر الجامعي');
-      if (back && _ACT.continuityReturnsLeft(s, db.events.filter(function (e) { return e.student_id === s.id; })) <= 0)
+      if (back && _ACT.continuityReturnsLeft(s, mineEv) <= 0)
         throw new Error('عاد الطالب بالاستمرارية مرتين، وهذا هو الحد؛ لا يبقى إلا ترقين القيد');
-      // A return with continuity always comes with an extension, recorded in the same step.
-      if (back && [3, 6, 12].indexOf(Number(a.ext_months)) < 0) throw new Error('العودة بالاستمرارية تحتاج تمديداً إلزامياً: اختر مدته (3 أو 6 أو 12 شهراً)');
+      if (onFirstStart && a.ext_months) throw new Error('العودة بعد الرسوب في الامتحان الشامل على أول مباشرة: بلا تمديد');
+      // Any other return with continuity comes with an extension, recorded in the same step.
+      if (back && !onFirstStart && [3, 6, 12].indexOf(Number(a.ext_months)) < 0) throw new Error('العودة بالاستمرارية تحتاج تمديداً إلزامياً: اختر مدته (3 أو 6 أو 12 شهراً)');
       db.events.push({ student_id: s.id, prev_status: s.status, new_status: a.new_status, reason: a.reason || '', order_no: a.order_no || '', order_date: a.order_date || '',
         postpone_type: a.postpone_type || '', postpone_months: out.postpone_months, entered_at: ctx.stamp(), entered_by: ctx.user });
       Object.assign(s, out.patch);
-      if (back) { _refresh(db, s, ctx); pushExtension(db, s, Number(a.ext_months), a.ext_order_no || a.order_no, a.ext_order_date || a.order_date, ctx); }
-      _refresh(db, s, ctx); _audit(db, ctx, 'تغيير حالة', s.id, a.new_status + (back ? ' مع تمديد ' + a.ext_months + ' أشهر' : '')); return s;
+      if (back && !onFirstStart) { _refresh(db, s, ctx); pushExtension(db, s, Number(a.ext_months), a.ext_order_no || a.order_no, a.ext_order_date || a.order_date, ctx); }
+      _refresh(db, s, ctx); _audit(db, ctx, 'تغيير حالة', s.id, a.new_status + (onFirstStart ? ' على أول مباشرة' : back ? ' مع تمديد ' + a.ext_months + ' أشهر' : '')); return s;
     },
     logLetter: function (db, a, ctx) {
       var s = _find(db, a.student_id), t = _type(db, a.letter_type), n = 0;
+      // The letter linked to the language-evaluator step fills that step, so it waits for the research to open.
+      if (String(t.linked_step) === '4') { var rl = _rel(db, s.id), closed = _ACT.researchClosedReason(s, rl.courses, rl.exams); if (closed) throw new Error(closed); }
       db.letters.forEach(function (l) { n = Math.max(n, Number(String(l.id).replace(/\D/g, '')) || 0); });
       var id = 'L-' + (n + 1);
       db.letters.push({ id: id, student_id: s.id, letter_type: t.name, recipient: a.recipient || '', issued_at: ctx.stamp(), issued_by: ctx.user, letter_no: '',

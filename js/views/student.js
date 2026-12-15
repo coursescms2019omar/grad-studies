@@ -20,16 +20,24 @@ Views.student = async function (el, id) {
   var T = function (k) { return App.title('students', k); }, TR = function (k) { return App.title('research', k); };
   var val = function (k, v) { return v ? (DATE_FIELDS.test(k) ? UI.fmt(v) : UI.esc(v)) : '<span class="muted">—</span>'; };
   var rules = researchStepRules(s, R), phd = s.degree === 'دكتوراه';
+  // Research steps open only after the courses (and the comprehensive exam for a PhD), from the records.
+  var closed = researchClosedReason(s, d.courses, d.exams);
   var inCourses = ['مرحلة الكورسات', 'عائد بالاستمرارية'].indexOf(s.status) >= 0;
-  // Terminated by the program for failing the second round, and nothing recorded since: the result can still be corrected.
-  var autoFail = pendingFailDecision(s, d.events), backLeft = continuityReturnsLeft(s, d.events);
+  // Terminated by the program, and nothing recorded since: after round 2 of the courses (ترقين or a return with an
+  // extension) or after failing the comprehensive exam twice (a mandatory return on the first start, no extension).
+  var kind = pendingDecisionKind(s, d.events), autoFail = !!kind, examFail = kind === 'exam', backLeft = continuityReturnsLeft(s, d.events);
+  var examLeft = examAttemptsLeft(s, d.exams, d.events);
+  var lastExam = d.exams.reduce(function (x, e) { return !x || Number(e.attempt) > Number(x.attempt) ? e : x; }, null);
+  var examEditable = !!lastExam && s.status !== 'خريج' && (examFail || examLeft < 2);
+  var lastBack = d.events.filter(function (e) { return e.new_status === 'عائد بالاستمرارية'; }).slice(-1)[0];
+  var backAfterExam = !!lastBack && (d.events[d.events.indexOf(lastBack) - 1] || {}).reason === EXAM_FAIL_REASON;
   var visible = STEPS.filter(function (st) { return rules.visibleSteps.indexOf(st[0]) >= 0; });
   var done = function (st) { return !!R[st[2][st[0] === 6 ? 2 : 0]] || (st[0] === 6 && !!R.defense_order); };
   var next = visible.filter(function (st) { return st[0] !== 2 && !done(st); })[0];
   var extInfo = t.extMonths ? 'المدة الأصلية تنتهي ' + UI.fmt(t.originalEnd) + '، ومُدِّدت ' + UI.months(t.extMonths) : 'بلا تمديد';
   // A graduate (graduation order, or the final grade after the defense) gets no extension and no status change.
   var grad = s.status === 'خريج';
-  var statusOpts = grad ? [] : s.status === 'مؤجل' ? ['عودة من التأجيل'] : s.status === 'مرقّن قيده' ? (backLeft ? ['عائد بالاستمرارية'] : []) :
+  var statusOpts = grad || examFail ? [] : s.status === 'مؤجل' ? ['عودة من التأجيل'] : s.status === 'مرقّن قيده' ? (backLeft ? ['عائد بالاستمرارية'] : []) :
     ['مؤجل', 'مرقّن قيده', 'منسحب', 'منقول'];
 
   el.innerHTML = '<div class="stu">' +
@@ -47,7 +55,12 @@ Views.student = async function (el, id) {
     '<p class="small" style="margin:12px 0 0">' + extInfo + (t.postponeMonths ? '، وأُضيف ' + UI.months(t.postponeMonths) + ' تأجيلاً' : '') + '</p></section></div>' +
 
     // Failed the second round: the office decides here, ترقين (end of the relationship) or a return with continuity.
-    (autoFail ? '<section class="panel decide" role="alert"><h2>' + Icon('alert', 20) + 'رسب في الدور الثاني: يجب اتخاذ قرار</h2>' +
+    (examFail ? '<section class="panel decide" role="alert"><h2>' + Icon('alert', 20) + 'رسب في الامتحان الشامل مرتين: ' + (backLeft ? 'سجّل العودة بالاستمرارية' : 'يجب اتخاذ قرار') + '</h2>' +
+      (backLeft ? '<p>قيد الطالب مرقّن الآن، والعودة بالاستمرارية إجبارية وعلى أول مباشرة، بلا تمديد. بعدها يمتحن من جديد بمحاولتين. بقي له حق العودة ' + (backLeft === 2 ? 'مرتين' : 'مرة واحدة') + '.</p>' +
+        '<div class="row"><button class="btn pri" id="d-back">عودة بالاستمرارية على أول مباشرة (' + (backLeft === 2 ? 'المرة الأولى' : 'المرة الثانية والأخيرة') + ')</button></div>'
+        : '<p>عاد الطالب بالاستمرارية مرتين، وهذا هو الحد، فلا يبقى إلا ترقين القيد وإنهاء العلاقة.</p><div class="row"><button class="btn danger" id="d-end">ترقين القيد وإنهاء العلاقة</button></div>') +
+      '<p class="muted small">إذا أُدخلت النتيجة خطأً، صحّحها من «تعديل» في قسم الامتحان الشامل فيعود الطالب إلى مرحلته.</p></section>' : '') +
+    (autoFail && !examFail ? '<section class="panel decide" role="alert"><h2>' + Icon('alert', 20) + 'رسب في الدور الثاني: يجب اتخاذ قرار</h2>' +
       (backLeft ? '<p>قيد الطالب مرقّن الآن. اختر أحد الأمرين حسب الأمر الجامعي. بقي له حق العودة بالاستمرارية ' + (backLeft === 2 ? 'مرتين' : 'مرة واحدة') + '.</p>'
         : '<p>عاد الطالب بالاستمرارية مرتين، وهذا هو الحد، فلا يبقى إلا ترقين القيد وإنهاء العلاقة.</p>') + '<div class="row">' +
       '<button class="btn danger" id="d-end">ترقين القيد وإنهاء العلاقة</button>' +
@@ -59,26 +72,29 @@ Views.student = async function (el, id) {
       '</div></section>' +
 
     '<section class="panel sec"><div class="panel-h"><h2>نتائج الكورسات</h2>' +
-    (inCourses || !d.courses.length || autoFail ? '<button class="btn sm" id="b-course">' + Icon(autoFail ? 'edit' : 'plus', 16) + (autoFail ? 'تعديل النتيجة' : 'تسجيل نتيجة') + '</button>' : '') + '</div>' +
+    (inCourses || (!d.courses.length && !examFail) || kind === 'courses' ? '<button class="btn sm" id="b-course">' + Icon(kind === 'courses' ? 'edit' : 'plus', 16) + (kind === 'courses' ? 'تعديل النتيجة' : 'تسجيل نتيجة') + '</button>' : '') + '</div>' +
     (d.courses.length ? '<div class="info">' + d.courses.map(function (c) {
       var passed = c.course1 === 'ناجح' && c.course2 === 'ناجح';
       return '<div class="info-h">المحاولة ' + ordF(c.attempt) + '</div>' + box('الكورس الأول', res(c.course1)) + box('الكورس الثاني', res(c.course2)) +
         box('الدور الثاني', c.round2 ? res(c.round2) : '<span class="muted">' + (passed ? 'لا يحتاج' : '—') + '</span>'); }).join('') + '</div>'
       : '<p class="empty">لم تُسجّل نتائج بعد.</p>') +
-    (s.continuity === 'نعم' ? '<p class="muted" style="font-size:13.5px">عاد بالاستمرارية بالأمر ' + UI.esc(s.continuity_order || '') + ' في ' + UI.fmt(s.continuity_order_date) + ' — يجب أن يأخذ تمديداً.</p>' : '') +
+    (s.continuity === 'نعم' && !backAfterExam ? '<p class="muted" style="font-size:13.5px">عاد بالاستمرارية بالأمر ' + UI.esc(s.continuity_order || '') + ' في ' + UI.fmt(s.continuity_order_date) + ' — يجب أن يأخذ تمديداً.</p>' : '') +
     (phd ? '<div class="sec"><div class="panel-h"><h2>الامتحان الشامل</h2>' +
       (s.status === 'الامتحان الشامل' ? '<button class="btn sm" id="b-exam">' + Icon('plus', 16) + 'تسجيل امتحان</button>' : '') + '</div>' +
+      (backAfterExam ? '<p class="muted" style="font-size:13.5px">عاد بالاستمرارية على أول مباشرة بالأمر ' + UI.esc(lastBack.order_no || '') + ' في ' + UI.fmt(lastBack.order_date) + '، بلا تمديد، بعد الرسوب في الامتحان الشامل مرتين.</p>' : '') +
+      (s.status === 'الامتحان الشامل' ? '<p class="muted exam-left" style="font-size:13.5px">' + (examLeft === 2 ? 'للطالب محاولتان.' : 'بقيت محاولة واحدة، والرسوب فيها يرقّن القيد ويوجب العودة بالاستمرارية على أول مباشرة.') + '</p>' : '') +
       (d.exams.length ? '<div class="info">' + d.exams.map(function (x) {
-        return '<div class="info-h">المحاولة ' + ordF(x.attempt) + '</div>' + box('تاريخ الامتحان', '<span class="num">' + UI.fmt(x.exam_date) + '</span>') + box('النتيجة', res(x.result)); }).join('') + '</div>'
-        : '<p class="empty">بعد اجتياز الكورسات وقبل البحث. الراسب يعيده ولا يُرقَّن.</p>') + '</div>' : '') +
+        return '<div class="info-h">المحاولة ' + ordF(x.attempt) + (examEditable && x === lastExam ? ' <button class="btn sm" id="b-exam-edit">' + Icon('edit', 15) + 'تعديل</button>' : '') + '</div>' +
+          box('تاريخ الامتحان', '<span class="num">' + UI.fmt(x.exam_date) + '</span>') + box('النتيجة', res(x.result)); }).join('') + '</div>'
+        : '<p class="empty">بعد اجتياز الكورسات وقبل البحث. للطالب محاولتان، والرسوب في الثانية يرقّن القيد ويوجب العودة بالاستمرارية على أول مباشرة.</p>') + '</div>' : '') +
     '</section>' +
 
-    '<section class="panel sec"><h2>مرحلة البحث</h2>' + (inCourses ? '<p class="muted">تُفتح خطوات البحث بعد اجتياز الكورسات' + (phd ? ' والامتحان الشامل' : '') + '.</p>' : '') +
+    '<section class="panel sec"><h2>مرحلة البحث</h2>' + (closed ? '<p class="muted research-closed">' + closed + '.</p>' : '') +
     '<ol class="steps">' + visible.map(function (st, i) {
-      var cls = done(st) ? 'done' : (st === next ? 'next' : ''), blocked = st[0] === 4 && rules.blockedStep4Reason && !done(st);
+      var cls = done(st) ? 'done' : (!closed && st === next ? 'next' : ''), blocked = !closed && st[0] === 4 && rules.blockedStep4Reason && !done(st);
       if (blocked) cls = 'blocked';
       return '<li class="' + cls + '"><span class="dot">' + (done(st) ? '✓' : i + 1) + '</span><div><div class="row" style="justify-content:space-between"><b>' + st[1] + '</b>' +
-        (inCourses ? '' : '<button class="btn sm" data-step="' + st[0] + '"' + (blocked ? ' disabled title="' + UI.esc(rules.blockedStep4Reason) + '"' : '') + '>' + (done(st) ? 'تعديل' : 'تسجيل') + '</button>') + '</div>' +
+        (closed ? '' : '<button class="btn sm" data-step="' + st[0] + '"' + (blocked ? ' disabled title="' + UI.esc(rules.blockedStep4Reason) + '"' : '') + '>' + (done(st) ? 'تعديل' : 'تسجيل') + '</button>') + '</div>' +
         (blocked ? '<p class="err" style="margin:4px 0">' + UI.esc(rules.blockedStep4Reason) + '</p>' : '') +
         (st[2].some(function (k) { return R[k]; }) ? '<div class="kv" style="margin-top:6px">' + st[2].filter(function (k) { return R[k]; }).map(function (k) {
           return '<div><span>' + TR(k) + '</span>' + val(k, R[k]) + '</div>'; }).join('') + '</div>' : '') +
@@ -175,7 +191,16 @@ Views.student = async function (el, id) {
         reload('سُجّل ترقين القيد وإنهاء العلاقة');
       } }, { label: 'إلغاء' }]);
   };
-  if (dBack) dBack.onclick = function () {
+  if (dBack && examFail) dBack.onclick = function () {
+    UI.modal('عودة بالاستمرارية على أول مباشرة — ' + (backLeft === 2 ? 'المرة الأولى' : 'المرة الثانية والأخيرة'), orderFields +
+      '<p class="muted" style="font-size:13.5px;margin:0">بلا تمديد: تبقى نهاية مدته ' + UI.fmt(t.currentEnd) + ' كما هي من أول مباشرة. يعود إلى الامتحان الشامل بمحاولتين جديدتين.</p>',
+      [{ label: 'تسجيل العودة', cls: 'pri', onClick: async function (f) {
+        var x = UI.formData(f); if (!x.order_no) throw new Error('أدخل رقم الأمر الجامعي');
+        await Api.call('addEvent', { student_id: s.id, new_status: 'عائد بالاستمرارية', reason: EXAM_FAIL_REASON, order_no: x.order_no, order_date: x.order_date });
+        reload('سُجّلت العودة بالاستمرارية على أول مباشرة، ويعود إلى الامتحان الشامل');
+      } }, { label: 'إلغاء' }]);
+  };
+  else if (dBack) dBack.onclick = function () {
     UI.modal('عائد بالاستمرارية مع تمديد إلزامي — ' + (backLeft === 2 ? 'المرة الأولى' : 'المرة الثانية والأخيرة'), orderFields +
       '<div class="form"><label class="f">مدة التمديد الإلزامي<select name="ext_months"><option value="6" selected>6 أشهر</option><option value="3">3 أشهر</option><option value="12">12 شهراً</option></select></label>' +
       '<label class="f">رقم أمر التمديد (إن اختلف)<input name="ext_order_no"></label></div>' +
@@ -219,14 +244,21 @@ Views.student = async function (el, id) {
     };
     cf.addEventListener('change', lock); lock();
   };
-  var be = document.getElementById('b-exam');
-  if (be) be.onclick = function () {
-    UI.modal('الامتحان الشامل', '<div class="form"><label class="f">تاريخ الامتحان<input name="exam_date" type="date"></label><label class="f">النتيجة<select name="result">' + UI.options(['ناجح', 'راسب']) + '</select></label></div>',
+  var examDialog = function (edit) {
+    var cur = edit ? lastExam : {};
+    UI.modal(edit ? 'تعديل المحاولة ' + ordF(lastExam.attempt) + ' في الامتحان الشامل' : 'الامتحان الشامل — المحاولة ' + (examLeft === 2 ? 'الأولى' : 'الثانية'),
+      '<div class="form"><label class="f">تاريخ الامتحان<input name="exam_date" type="date" value="' + UI.esc(cur.exam_date || '') + '"></label><label class="f">النتيجة<select name="result">' + UI.options(['ناجح', 'راسب'], cur.result) + '</select></label></div>' +
+      (!edit && examLeft === 1 ? '<p class="muted" style="font-size:13.5px;margin:0">هذه المحاولة الأخيرة: الرسوب فيها يرقّن القيد ويوجب العودة بالاستمرارية على أول مباشرة.</p>' : ''),
       [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
         var x = UI.formData(f); if (!x.exam_date) throw new Error('أدخل تاريخ الامتحان');
-        x.student_id = s.id; await Api.call('saveExam', x); reload(x.result === 'ناجح' ? 'اجتاز الامتحان الشامل — انتقل إلى البحث' : 'سُجّل الرسوب، ويعيد الامتحان');
+        x.student_id = s.id; if (edit) x.attempt = lastExam.attempt;
+        var after = await Api.call('saveExam', x);
+        reload(x.result === 'ناجح' ? 'اجتاز الامتحان الشامل — فُتحت خطوات البحث' : (after && after.status === 'مرقّن قيده') ? 'رسب في المحاولتين: سجّل العودة بالاستمرارية على أول مباشرة' : 'سُجّل الرسوب، وبقيت له محاولة واحدة');
       } }, { label: 'إلغاء' }]);
   };
+  var be = document.getElementById('b-exam'), bee = document.getElementById('b-exam-edit');
+  if (be) be.onclick = function () { examDialog(false); };
+  if (bee) bee.onclick = function () { examDialog(true); };
   el.querySelectorAll('[data-step]').forEach(function (b) {
     b.onclick = function () {
       var st = STEPS.filter(function (x) { return x[0] === +b.dataset.step; })[0];

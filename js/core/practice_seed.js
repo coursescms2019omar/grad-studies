@@ -14,7 +14,7 @@ var PRACTICE_PLAN = [
   ['ماجستير', 8, 'courses'], ['ماجستير', 2, 'resit'], ['ماجستير', 7, 'research'], ['ماجستير', 7, 'soon'], ['ماجستير', 4, 'ended'],
   ['ماجستير', 5, 'extended'], ['ماجستير', 2, 'extended2'], ['ماجستير', 4, 'defended'], ['ماجستير', 4, 'graduated'],
   ['ماجستير', 2, 'postponed'], ['ماجستير', 1, 'terminated'], ['ماجستير', 1, 'terminatedFinal'], ['ماجستير', 1, 'returned'], ['ماجستير', 1, 'exhausted'], ['ماجستير', 1, 'transferred'],
-  ['دكتوراه', 6, 'courses'], ['دكتوراه', 4, 'exam'], ['دكتوراه', 1, 'examFailed'], ['دكتوراه', 7, 'research'], ['دكتوراه', 4, 'soon'],
+  ['دكتوراه', 6, 'courses'], ['دكتوراه', 3, 'exam'], ['دكتوراه', 1, 'examFailed'], ['دكتوراه', 1, 'examTerminated'], ['دكتوراه', 1, 'examReturned'], ['دكتوراه', 6, 'research'], ['دكتوراه', 4, 'soon'],
   ['دكتوراه', 2, 'ended'], ['دكتوراه', 3, 'extended'], ['دكتوراه', 2, 'defended'], ['دكتوراه', 2, 'graduated'], ['دكتوراه', 1, 'postponed']
 ];
 
@@ -42,7 +42,7 @@ function buildPractice(db, todayIso, ctx) {
       // Start date chosen so that the situation is true today.
       var start = {
         courses: add(todayIso, -1, -Math.floor(rnd() * 20)), resit: add(todayIso, -2, -10),
-        exam: add(todayIso, -11, -i * 9), examFailed: add(todayIso, -13), research: add(todayIso, -12 * Y + 7 + Math.floor(rnd() * 5)),
+        exam: add(todayIso, -11, -i * 9), examFailed: add(todayIso, -13), examTerminated: add(todayIso, -15), examReturned: add(todayIso, -17), research: add(todayIso, -12 * Y + 7 + Math.floor(rnd() * 5)),
         soon: add(todayIso, -12 * Y + 1 + (i % 3), -3 - i), ended: add(todayIso, -12 * Y - 1 - i, -5), extended: add(todayIso, -12 * Y - 2 - (i % 2), -4),
         extended2: add(todayIso, -12 * Y - 8, -6), defended: add(todayIso, -12 * Y + 1, -20 - i * 6), graduated: add(todayIso, -12 * Y - 6 - i * 2),
         postponed: add(todayIso, -12 * Y + 9), withdrawn: add(todayIso, -4), terminated: add(todayIso, -12), terminatedFinal: add(todayIso, -12, -9), returned: add(todayIso, -13), exhausted: add(todayIso, -22),
@@ -81,6 +81,13 @@ function buildPractice(db, todayIso, ctx) {
       if (degree === 'دكتوراه') {
         if (kind === 'exam') continue;
         if (kind === 'examFailed') { A.saveExam(db, { student_id: id, exam_date: add(todayIso, -1), result: 'راسب' }, ctx); continue; }
+        // failed both attempts: waits for the mandatory return on the first start; or came back to the exam (no extension)
+        if (kind === 'examTerminated' || kind === 'examReturned') {
+          A.saveExam(db, { student_id: id, exam_date: add(todayIso, -4), result: 'راسب' }, ctx);
+          A.saveExam(db, { student_id: id, exam_date: add(todayIso, -2), result: 'راسب' }, ctx);
+          if (kind === 'examReturned') A.addEvent(db, { student_id: id, new_status: 'عائد بالاستمرارية', reason: 'رسوب في الامتحان الشامل مرتين', order_no: order('ج'), order_date: add(todayIso, 0, -10) }, ctx);
+          continue;
+        }
         A.saveExam(db, { student_id: id, exam_date: add(start, 11), result: 'ناجح' }, ctx);
       }
       var patch = { title: pick(TOPICS), supervisor: pick(SUP), supervision_date: add(start, degree === 'دكتوراه' ? 13 : 8) };
@@ -104,10 +111,13 @@ function buildPractice(db, todayIso, ctx) {
   });
   // A few issued letters, dated in the past weeks, so the pages and the letters list are not empty.
   var types = (db.letter_types || []).map(function (t) { return t.name; }).filter(Boolean);
+  var plainType = ((db.letter_types || []).filter(function (t) { return t.name && !t.linked_step; })[0] || {}).name;
   if (types.length) {
     for (var k = 0; k < 40; k++) {
       var sid = ids[Math.floor(rnd() * ids.length)];
-      A.logLetter(db, { student_id: sid, letter_type: pick(types), recipient: pick(['رئاسة الجامعة', 'قسم الدراسات العليا', 'مديرية التربية', 'دائرة الصحة', '']), extras: {} }, ctx);
+      var letter = { student_id: sid, letter_type: pick(types), recipient: pick(['رئاسة الجامعة', 'قسم الدراسات العليا', 'مديرية التربية', 'دائرة الصحة', '']), extras: {} };
+      // the language-evaluator letter waits for the research to open; such a student gets a plain letter instead
+      try { A.logLetter(db, letter, ctx); } catch (e) { letter.letter_type = plainType; A.logLetter(db, letter, ctx); }
       db.letters[db.letters.length - 1].issued_at = add(todayIso, 0, -Math.floor(rnd() * 60)) + ' 10:' + String(10 + Math.floor(rnd() * 49));
     }
   }

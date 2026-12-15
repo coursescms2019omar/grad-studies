@@ -40,7 +40,7 @@ Views.letters = async function (el, id) {
   }
   async function issue(t, extras) {
     var s = cur.student, recipient = document.getElementById('l-rcp').value.trim() || t.default_recipient || '';
-    if (Number(t.linked_step) === 4) { var rule = researchStepRules(s, cur.research).blockedStep4Reason; if (rule) throw new Error(rule); }
+    if (Number(t.linked_step) === 4) { var rule = researchClosedReason(s, cur.courses, cur.exams) || researchStepRules(s, cur.research).blockedStep4Reason; if (rule) throw new Error(rule); }
     status('جاري تجهيز «' + t.name + '»…');
     // «اسم_الموظف» comes from the current data, so a name changed in the settings shows in the very next letter.
     var data = buildLetterData(s, cur.research, App.boot.settings, extras || {}, recipient, App.Local.writerName(App.db), App.today());
