@@ -94,7 +94,12 @@ Views.student = async function (el, id) {
       var cls = done(st) ? 'done' : (!closed && st === next ? 'next' : ''), blocked = !closed && st[0] === 4 && rules.blockedStep4Reason && !done(st);
       if (blocked) cls = 'blocked';
       return '<li class="' + cls + '"><span class="dot">' + (done(st) ? '✓' : i + 1) + '</span><div><div class="row" style="justify-content:space-between"><b>' + st[1] + '</b>' +
-        (closed ? '' : '<button class="btn sm" data-step="' + st[0] + '"' + (blocked ? ' disabled title="' + UI.esc(rules.blockedStep4Reason) + '"' : '') + '>' + (done(st) ? 'تعديل' : 'تسجيل') + '</button>') + '</div>' +
+        (closed ? '' : '<span class="row" style="gap:8px">' + (st[0] === 6 ? '<a class="btn sm" href="#dfile-' + UI.esc(s.id) + '">ملف المناقشة</a>' : '') +
+          '<button class="btn sm" data-step="' + st[0] + '"' + (blocked ? ' disabled title="' + UI.esc(rules.blockedStep4Reason) + '"' : '') + '>' + (done(st) ? 'تعديل' : 'تسجيل') + '</button></span>') + '</div>' +
+        // the defense committee, from the defense file
+        (st[0] === 6 && (App.db.committee || []).some(function (c) { return c.student_id === s.id && c.kind === 'مناقشة'; }) ? '<p class="muted" style="font-size:13.5px;margin:6px 0 0">لجنة المناقشة: ' +
+          (App.db.committee || []).filter(function (c) { return c.student_id === s.id && c.kind === 'مناقشة'; }).sort(function (a, b) { return a.ord - b.ord; })
+            .map(function (c) { return UI.esc(Def.exName(Def.examiner(c.examiner_id))) + ' (' + UI.esc(c.role) + ')'; }).join('، ') + '</p>' : '') +
         (blocked ? '<p class="err" style="margin:4px 0">' + UI.esc(rules.blockedStep4Reason) + '</p>' : '') +
         (st[2].some(function (k) { return R[k]; }) ? '<div class="kv" style="margin-top:6px">' + st[2].filter(function (k) { return R[k]; }).map(function (k) {
           return '<div><span>' + TR(k) + '</span>' + val(k, R[k]) + '</div>'; }).join('') + '</div>' : '') +

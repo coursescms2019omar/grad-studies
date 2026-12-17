@@ -5,7 +5,7 @@
 // host can add them to demo_ids and «مسح البيانات الوهمية» removes them with everything recorded for them.
 var _PS = (typeof require !== 'undefined' && typeof module !== 'undefined')
   ? Object.assign({}, require('./dates.js'), require('./records.js'), require('./actions.js'))
-  : { addMonths: addMonths, listsFromRows: listsFromRows, createActions: createActions };
+  : { addMonths: addMonths, listsFromRows: listsFromRows, createActions: createActions, examinerKey: examinerKey, defenseClashes: defenseClashes };
 
 var PRACTICE_PLAN = [
   // [degree, how many, situation]
@@ -109,6 +109,7 @@ function buildPractice(db, todayIso, ctx) {
       if (kind === 'postponed') A.addEvent(db, { student_id: id, new_status: 'مؤجل', postpone_type: 'كورس', reason: 'ظرف صحي', order_no: order('د'), order_date: add(todayIso, 0, -12) }, ctx);
     }
   });
+  practiceDefenses(db, ids, todayIso, ctx, A, add, rnd, SUP);
   // A few issued letters, dated in the past weeks, so the pages and the letters list are not empty.
   var types = (db.letter_types || []).map(function (t) { return t.name; }).filter(Boolean);
   var plainType = ((db.letter_types || []).filter(function (t) { return t.name && !t.linked_step; })[0] || {}).name;
@@ -122,6 +123,71 @@ function buildPractice(db, todayIso, ctx) {
     }
   }
   return ids;
+}
+
+// ---- Defense files (ست إيمان): fictional examiners, and among this batch's research students one file at every stage,
+// one more defense on the same day accepted as a clash, and a diploma sharing that day (allowed). The examiners made here
+// are remembered in the setting demo_examiners, so «مسح البيانات الوهمية» removes them too; a second batch reuses them.
+var PRACTICE_EXAMINERS = [
+  ['سامر خليل إبراهيم', 'أستاذ', 'ذكاء اصطناعي'], ['نادية فاروق عبد الله', 'أستاذ مساعد', 'شبكات الحاسوب'], ['ياسر محمود حسن', 'أستاذ مساعد', 'هندسة البرمجيات'],
+  ['هدى سالم يوسف', 'مدرس', 'معالجة الصور'], ['عمر زكي داود', 'أستاذ', 'أمنية المعلومات', 'جامعة الموصل/كلية الهندسة'], ['رنا عادل جاسم', 'أستاذ مساعد', 'تنقيب البيانات'],
+  ['باسل نزار علي', 'مدرس', 'نظم التشغيل'], ['سهى مازن طه', 'أستاذ مساعد', 'الحوسبة السحابية', 'جامعة تكنولوجيا المعلومات والاتصالات'], ['خالد وليد سعيد', 'أستاذ', 'التحليل العددي'],
+  ['لمى ثامر يحيى', 'مدرس', 'الإحصاء'], ['فراس هاني صالح', 'أستاذ مساعد', 'نظرية البيان'], ['دينا كمال أحمد', 'مدرس', 'الجبر'],
+  ['مروان عصام شاكر', 'أستاذ مساعد', 'الرؤية الحاسوبية'], ['ريم فائق حمودي', 'مدرس', 'قواعد البيانات'], ['أيمن سعدي نوري', 'أستاذ', 'المعادلات التفاضلية', 'جامعة بغداد/كلية العلوم'],
+  ['شذى رافع محمود', 'أستاذ مساعد', 'التعلم العميق'], ['وسام قحطان عباس', 'مدرس', 'الشبكات اللاسلكية'], ['ميساء طلال يونس', 'أستاذ مساعد', 'التشفير']];
+var _TITLE_OF = [[/^أ\.د\./, 'أستاذ'], [/^أ\.م\.د\./, 'أستاذ مساعد'], [/^م\.د\./, 'مدرس']];
+function practiceDefenses(db, ids, todayIso, ctx, A, add, rnd, SUP) {
+  var OUR = 'جامعة الموصل/كلية علوم الحاسوب والرياضيات', made = [];
+  var find = function (name) { var k = _PS.examinerKey(name); return (db.examiners || []).filter(function (e) { return _PS.examinerKey(e.name) === k; })[0]; };
+  var ensure = function (name, title, specialty, place) {
+    var e = find(name); if (e) return e;
+    e = A.saveExaminer(db, { name: name.replace(/^\s*(?:(?:أ|م|د)\.\s*)+/, ''), degree: 'دكتوراه', title: title, specialty: specialty, workplace: place || OUR }, ctx);
+    made.push(e.id); return e;
+  };
+  SUP.forEach(function (n) { var t = _TITLE_OF.filter(function (x) { return x[0].test(n); })[0]; ensure(n, t ? t[1] : 'أستاذ مساعد', 'علوم الحاسوب'); });
+  var pool = PRACTICE_EXAMINERS.map(function (x) { return ensure(x[0], x[1], x[2], x[3]); });
+  if (made.length) {
+    var cur = db.settings.filter(function (r) { return r.key === 'demo_examiners'; })[0];
+    if (!cur) { cur = { key: 'demo_examiners', value: '' }; db.settings.push(cur); }
+    cur.value = (cur.value ? cur.value + ',' : '') + made.join(',');
+  }
+  var mine = db.students.filter(function (s) { return ids.indexOf(s.id) >= 0 && s.status === 'مرحلة البحث'; });
+  var big = mine.filter(function (s) { return s.degree !== 'دبلوم عالي'; }), dip = mine.filter(function (s) { return s.degree === 'دبلوم عالي'; })[0];
+  var workday = function (iso) { while ([5, 6].indexOf(new Date(iso + 'T12:00:00Z').getUTCDay()) >= 0) iso = add(iso, 0, 1); return iso; };
+  var start = Math.floor(rnd() * pool.length);
+  var takeFrom = function (n, not) { var out = []; for (var i = 0; out.length < n && i < pool.length * 2; i++) { var e = pool[(start + i) % pool.length]; if (not.indexOf(e.id) < 0 && out.indexOf(e.id) < 0) out.push(e.id); } start += n; return out; };
+  var day = workday(add(todayIso, 0, 16 + Math.floor(rnd() * 5)));
+  // level: 1 dossier, 2 defense committee, 3 plagiarism committee, 4 department tick, 5 date, 6 order
+  var onDay = {};   // people already on a committee on a given day: the next file that day takes others (no unintended clash)
+  var file = function (s, level, date, allow) {
+    var r = db.research.filter(function (x) { return x.student_id === s.id; })[0] || {};
+    if (!r.sci_evaluator) A.saveResearch(db, { student_id: s.id, patch: { sci_evaluator: SUP[Math.floor(rnd() * SUP.length)], sci_delivery_date: add(todayIso, -1), sci_grade: 'جيد جداً' } }, ctx);
+    A.saveDefense(db, { student_id: s.id, patch: { dossier_date: add(todayIso, 0, -20), dept_letter_no: String(200 + Math.floor(rnd() * 300)), dept_letter_date: add(todayIso, 0, -26), plag_ratio: String(5 + Math.floor(rnd() * 15)) } }, ctx);
+    if (level < 2) return;
+    var busy = (date && onDay[date]) || [], sup = (r.supervisor && find(r.supervisor)) || pool[0], n = { 'دبلوم عالي': 2, 'ماجستير': 3, 'دكتوراه': 5 }[s.degree];
+    if (busy.indexOf(sup.id) >= 0) sup = db.examiners.filter(function (e) { return busy.indexOf(e.id) < 0; })[0];
+    var others = takeFrom(n, busy.concat([sup.id]));
+
+    A.saveCommittee(db, { student_id: s.id, kind: 'مناقشة', members: others.map(function (id, i) { return { examiner_id: id, role: i ? 'عضواً' : 'رئيساً' }; }).concat([{ examiner_id: sup.id, role: 'عضواً ومشرفاً' }]) }, ctx);
+    if (level < 3) return;
+    A.saveCommittee(db, { student_id: s.id, kind: 'استلال', members: takeFrom(2, others.concat([sup.id])).map(function (id) { return { examiner_id: id }; }) }, ctx);
+    if (level < 4) return;
+    A.saveDefense(db, { student_id: s.id, patch: { confirmed: true } }, ctx);
+    if (level < 5) return;
+    // a day already taken (an earlier batch) moves to the next free working day, unless this clash is the intended one
+    while (!allow && _PS.defenseClashes(db, s.id, date).length) date = workday(add(date, 0, 1));
+    A.saveDefense(db, { student_id: s.id, patch: { defense_date: date, defense_time: allow ? '11:00' : '09:00' }, allowClash: !!allow }, ctx);
+    onDay[date] = busy.concat(others, [sup.id], onDay[date] || []);
+    if (level < 6) return date;
+    A.saveDefense(db, { student_id: s.id, patch: { defense_order: 'د/' + (500 + Math.floor(rnd() * 400)), defense_order_date: add(todayIso, 0, -2) } }, ctx);
+    return date;
+  };
+  [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5, workday(add(todayIso, 0, 30))]].forEach(function (p) { if (big[p[0]]) file(big[p[0]], p[1], p[2]); });
+  if (big[5]) day = file(big[5], 6, day);                 // a defense with its order …
+  if (big[6]) file(big[6], 6, day, true);                 // … and another master/PhD the same day, accepted as a clash
+  if (big[7]) file(big[7], 6, workday(add(todayIso, 0, 9)));
+  if (big[8]) file(big[8], 6, workday(add(todayIso, 0, 40)));
+  if (dip) file(dip, 6, day);                             // a diploma may share that day (other people)
 }
 
 if (typeof module !== 'undefined') module.exports = { buildPractice, PRACTICE_PLAN };

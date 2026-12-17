@@ -6,14 +6,33 @@ var _ACT = (typeof require !== 'undefined' && typeof module !== 'undefined')
   : { SCHEMA: SCHEMA, computeTimeline: computeTimeline, nextExtensionRange: nextExtensionRange, duplicateLevel: duplicateLevel,
       recompute: recompute, nextCourseAttempt: nextCourseAttempt, applyEvent: applyEvent, settingsFromRows: settingsFromRows, listsFromRows: listsFromRows, continuityReturnsLeft: continuityReturnsLeft,
       finalGrade: finalGrade, parseGrade: parseGrade, pendingDecisionKind: pendingDecisionKind, examAttemptsLeft: examAttemptsLeft,
-      researchClosedReason: researchClosedReason, EXAM_FAIL_REASON: EXAM_FAIL_REASON };
+      researchClosedReason: researchClosedReason, EXAM_FAIL_REASON: EXAM_FAIL_REASON, committeeCheck: committeeCheck, defenseClashes: defenseClashes,
+      examinerKey: examinerKey, DEFENSE_ROLES: DEFENSE_ROLES, DEFENSE_HALL: DEFENSE_HALL };
 
-var RELATED_SHEETS = ['courses', 'exams', 'research', 'extensions', 'events', 'letters'];
+var RELATED_SHEETS = ['courses', 'exams', 'research', 'extensions', 'events', 'letters', 'committee'];
 
 function _settings(db) { return _ACT.settingsFromRows(db.settings); }
 function _rel(db, id) {
   var by = function (k) { return (db[k] || []).filter(function (x) { return x.student_id === id; }); };
   return { courses: by('courses'), exams: by('exams'), research: by('research')[0] || {}, extensions: by('extensions'), events: by('events'), letters: by('letters') };
+}
+// A defense file: the research must be open, and a graduate's file is closed.
+function _defenseStudent(db, id) {
+  var s = _find(db, id), rl = _rel(db, s.id), closed = _ACT.researchClosedReason(s, rl.courses, rl.exams);
+  if (closed) throw new Error(closed);
+  if (s.status === 'خريج') throw new Error('الطالب خريج: ملف مناقشته مغلق');
+  return s;
+}
+function _researchRow(db, s) { var r = db.research.filter(function (x) { return x.student_id === s.id; })[0]; if (!r) { r = { student_id: s.id }; db.research.push(r); } return r; }
+function _exNameA(db, id) { var e = (db.examiners || []).filter(function (x) { return x.id === id; })[0]; return e ? e.name : id; }
+// Clashes on the defense day stop the save unless «حفظ رغم التعارض» (allowClash); an accepted clash is kept on the file.
+function _clashGate(db, s, r, date, examinerIds, allow, ctx) {
+  var c = _ACT.defenseClashes(db, s.id, date, examinerIds);
+  if (!c.length) return;
+  var text = c.map(function (x) { return x.text; }).join('؛ ');
+  if (!allow) throw new Error('تعارض في ' + date + ': ' + text);
+  r.clash_note = date + ': ' + text + '، وقُبل في ' + String(ctx.stamp()).slice(0, 10);   // no name on screen: «الموظف المسؤول»
+  _audit(db, ctx, 'حفظ رغم التعارض', s.id, text);
 }
 function _find(db, id) { var s = db.students.filter(function (x) { return x.id === id; })[0]; if (!s) throw new Error('لم يُعثر على الطالب'); return s; }
 function _refresh(db, s, ctx) { _grade(db, s); Object.assign(s, _ACT.recompute(s, _rel(db, s.id), _settings(db), ctx.today), { updated_at: ctx.stamp(), updated_by: ctx.user }); }
@@ -51,7 +70,7 @@ function recomputeAll(db, today) {
 
 // ---- The browser's copy of the data: one snapshot at login, then the fresh rows each save returns ----
 var DATA_SHEETS = ['students'].concat(RELATED_SHEETS);
-var CONFIG_SHEETS = ['settings', 'lists', 'synonyms', 'letter_types', 'recipients'];
+var CONFIG_SHEETS = ['settings', 'lists', 'synonyms', 'letter_types', 'recipients', 'examiners'];
 
 function localDbFromSnapshot(snap) {
   var db = { users: [], audit: [] };
@@ -68,7 +87,7 @@ function _studentRecords(db, id) {
 
 // What a save sends back so the browser copy stays equal to the sheet.
 function freshFor(db, action, a, result) {
-  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, setTemplateTags: 1, setSetting: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1 };
+  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, setTemplateTags: 1, setSetting: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1, saveExaminer: 1, deleteExaminer: 1, saveDefense: 1 };
   if (bulk[action]) return { snapshot: { data: _pick(db, DATA_SHEETS), config: _pick(db, CONFIG_SHEETS) } };
   var ids = [];
   var add = function (id) { if (id && ids.indexOf(id) < 0 && db.students.some(function (s) { return s.id === id; })) ids.push(id); };
@@ -120,8 +139,9 @@ function createActions() {
   return {
     // One shared password (checked by the host); the name written in letters and the log comes from the settings.
     writerName: function (db) { return _settings(db).writer_name || 'شعبة الدراسات العليا'; },
+    deanName: function (db) { return _settings(db).dean_name || ''; },
     setSetting: function (db, a, ctx) {
-      if (['writer_name'].indexOf(a.key) < 0) throw new Error('لا يمكن تغيير هذا الإعداد من هنا');
+      if (['writer_name', 'dean_name'].indexOf(a.key) < 0) throw new Error('لا يمكن تغيير هذا الإعداد من هنا');
       var v = String(a.value == null ? '' : a.value).trim(), row = db.settings.filter(function (r) { return r.key === a.key; })[0];
       if (row) row.value = v; else db.settings.push({ key: a.key, value: v });
       _audit(db, ctx, 'تعديل إعداد', '', a.key + ' = ' + v);
@@ -251,6 +271,83 @@ function createActions() {
       Object.assign(r, a.patch, { updated_at: ctx.stamp(), updated_by: ctx.user });
       _refresh(db, s, ctx); _audit(db, ctx, 'خطوات البحث', s.id, Object.keys(a.patch).join('، ')); return r;
     },
+    // ---- Defense committees (ست إيمان) ----
+    saveExaminer: function (db, a, ctx) {
+      db.examiners = db.examiners || [];
+      var v = {}; ['name', 'degree', 'title', 'specialty', 'workplace', 'dept'].forEach(function (k) { v[k] = String(a[k] == null ? '' : a[k]).trim(); });
+      v.name = v.name.replace(/^\s*(?:(?:أ|م|د)\.\s*)+/, '');   // «د.», «أ.م.د.» …: the title and degree have their own fields
+      if (!v.name || !v.title || !v.specialty || !v.workplace) throw new Error('أدخل الاسم واللقب العلمي والتخصص الدقيق ومكان العمل');
+      var key = _ACT.examinerKey(v.name);
+      var same = db.examiners.filter(function (e) { return e.id !== a.id && _ACT.examinerKey(e.name) === key; })[0];
+      if (same) throw new Error('الاسم «' + same.name + '» موجود في قاعدة الأساتذة');
+      var e = a.id ? db.examiners.filter(function (x) { return x.id === a.id; })[0] : null;
+      if (a.id && !e) throw new Error('لم يُعثر على الأستاذ');
+      if (!e) {
+        var n = db.examiners.reduce(function (m, x) { return Math.max(m, Number(String(x.id).replace(/\D/g, '')) || 0); }, 0) + 1;
+        e = { id: 'EX-' + String(n).padStart(3, '0'), verified_at: '' }; db.examiners.push(e);
+      } else if (['name', 'degree', 'title', 'specialty', 'workplace'].some(function (k) { return String(e[k] || '') !== v[k]; })) {
+        e.verified_at = '';   // new details: the department confirms them again
+      }
+      Object.assign(e, v, { updated_at: ctx.stamp(), updated_by: ctx.user });
+      _audit(db, ctx, 'قاعدة الأساتذة', '', e.id + ' ' + e.name); return e;
+    },
+    deleteExaminer: function (db, a, ctx) {
+      var e = (db.examiners || []).filter(function (x) { return x.id === a.id; })[0];
+      if (!e) throw new Error('لم يُعثر على الأستاذ');
+      var used = (db.committee || []).filter(function (c) { return c.examiner_id === e.id; })[0];
+      if (used) throw new Error('«' + e.name + '» في لجنة ' + used.kind + ' للطالب ' + _find(db, used.student_id).name + '؛ لا يُحذف');
+      db.examiners.splice(db.examiners.indexOf(e), 1); _audit(db, ctx, 'قاعدة الأساتذة', '', 'حذف ' + e.name); return { id: e.id };
+    },
+    saveCommittee: function (db, a, ctx) {
+      db.committee = db.committee || [];
+      var s = _defenseStudent(db, a.student_id), kind = a.kind === 'استلال' ? 'استلال' : 'مناقشة';
+      var list = (a.members || []).map(function (m) { return { examiner_id: m.examiner_id, role: kind === 'مناقشة' ? m.role : '' }; });
+      list.forEach(function (m) {
+        if (!(db.examiners || []).some(function (e) { return e.id === m.examiner_id; })) throw new Error('اختر الأستاذ من قاعدة الأساتذة');
+        if (kind === 'مناقشة' && _ACT.DEFENSE_ROLES.indexOf(m.role) < 0) throw new Error('اختر صفة كل عضو: رئيساً أو عضواً أو عضواً ومشرفاً');
+      });
+      var other = db.committee.filter(function (c) { return c.student_id === s.id && c.kind !== kind; }).map(function (c) { return c.examiner_id; });
+      var chk = _ACT.committeeCheck(s, list, other, kind, db); if (chk.errors.length) throw new Error(chk.errors[0]);
+      var r = _researchRow(db, s), before = db.committee.filter(function (c) { return c.student_id === s.id && c.kind === kind; });
+      var changed = JSON.stringify(before.map(function (c) { return [c.examiner_id, c.role]; })) !== JSON.stringify(list.map(function (m) { return [m.examiner_id, m.role]; }));
+      if (kind === 'مناقشة' && changed) _clashGate(db, s, r, r.defense_date, list.map(function (m) { return m.examiner_id; }), a.allowClash, ctx);
+      db.committee = db.committee.filter(function (c) { return !(c.student_id === s.id && c.kind === kind); });
+      list.forEach(function (m, i) { db.committee.push({ student_id: s.id, kind: kind, ord: i + 1, examiner_id: m.examiner_id, role: m.role, entered_at: ctx.stamp(), entered_by: ctx.user }); });
+      // the department confirmed another committee: this one waits for its own confirmation
+      if (kind === 'مناقشة' && changed && r.confirmed_at) { r.confirmed_at = ''; r.confirmed_by = ''; }
+      r.updated_at = ctx.stamp(); r.updated_by = ctx.user;
+      _refresh(db, s, ctx); _audit(db, ctx, 'لجنة ' + kind, s.id, list.map(function (m) { return _exNameA(db, m.examiner_id) + (m.role ? ' (' + m.role + ')' : ''); }).join('، ')); return s;
+    },
+    saveDefense: function (db, a, ctx) {
+      var s = _defenseStudent(db, a.student_id), r = _researchRow(db, s), p = {};
+      ['dossier_date', 'dept_letter_no', 'dept_letter_date', 'plag_ratio', 'defense_date', 'defense_time', 'defense_hall', 'defense_order', 'defense_order_date'].forEach(function (k) { if (a.patch && k in a.patch) p[k] = String(a.patch[k] == null ? '' : a.patch[k]).trim(); });
+      var after = Object.assign({}, r, p), mine = (db.committee || []).filter(function (c) { return c.student_id === s.id; });
+      var defense = mine.filter(function (c) { return c.kind === 'مناقشة'; });
+      if ('plag_ratio' in p && p.plag_ratio !== '') {
+        var g = _ACT.parseGrade(p.plag_ratio); if (isNaN(g) || g < 0 || g > 100) throw new Error('نسبة الاستلال رقم بين 0 و100'); p.plag_ratio = String(g);
+      }
+      // The department's confirmation is a tick: Iman sends the committee by WhatsApp and the department confirms by phone.
+      var tick = a.patch && 'confirmed' in a.patch ? !!a.patch.confirmed : null;
+      if (tick && _ACT.committeeCheck(s, defense, [], 'مناقشة').errors.length) throw new Error('سجّل لجنة المناقشة كاملة قبل تأكيد القسم');
+      if (tick === true && !r.confirmed_at) { p.confirmed_at = ctx.today; p.confirmed_by = ctx.user || ''; }
+      if (tick === false) { p.confirmed_at = ''; p.confirmed_by = ''; }
+      after = Object.assign({}, r, p);
+      // checked when the order is entered or changed: an order typed in step 6 before the files existed stays, and its file can be filled in
+      if (p.defense_order && p.defense_order !== (r.defense_order || '')) {
+        var need = !after.dossier_date ? 'سجّل تاريخ استلام المحضر' : _ACT.committeeCheck(s, defense, [], 'مناقشة').errors.length ? 'سجّل لجنة المناقشة كاملة'
+          : !mine.some(function (c) { return c.kind === 'استلال'; }) ? 'سجّل لجنة الاستلال' : !after.confirmed_at ? 'أشّر تأكيد القسم لمعلومات أعضاء اللجنة'
+          : !(after.defense_date && after.defense_time) ? 'حدّد موعد المناقشة وساعتها' : !after.defense_order_date ? 'أدخل تاريخ الأمر الإداري' : '';
+        if (need) throw new Error('لا يصدر الأمر الإداري بعد: ' + need);
+      }
+      if ('defense_date' in p && p.defense_date !== (r.defense_date || '')) _clashGate(db, s, r, p.defense_date, null, a.allowClash, ctx);
+      if (!after.defense_hall && (p.defense_date || p.defense_time)) p.defense_hall = _ACT.DEFENSE_HALL;
+      // the department's confirmation covers each member's details as they stand now
+      if (p.confirmed_at) defense.forEach(function (c) {
+        var e = (db.examiners || []).filter(function (x) { return x.id === c.examiner_id; })[0]; if (e) e.verified_at = p.confirmed_at;
+      });
+      Object.assign(r, p, { updated_at: ctx.stamp(), updated_by: ctx.user });
+      _refresh(db, s, ctx); _audit(db, ctx, 'ملف المناقشة', s.id, Object.keys(p).join('، ')); return s;
+    },
     addExtension: function (db, a, ctx) {
       var s = _find(db, a.student_id);
       if (s.status === 'خريج') throw new Error('الطالب خريج: لا تمديد بعد التخرج');
@@ -327,6 +424,12 @@ function createActions() {
       RELATED_SHEETS.forEach(function (k) { db[k] = db[k].filter(function (x) { return !set[x.student_id]; }); });
       db.audit = db.audit.filter(function (x) { return !set[x.student_id]; });
       _setting(db, 'demo_ids', '');
+      // the practice examiners go too, unless a real student's committee uses one
+      var demoEx = (db.settings.filter(function (x) { return x.key === 'demo_examiners'; })[0] || {}).value || '';
+      demoEx.split(',').filter(Boolean).forEach(function (id) {
+        if (!(db.committee || []).some(function (c) { return c.examiner_id === id; })) db.examiners = (db.examiners || []).filter(function (e) { return e.id !== id; });
+      });
+      _setting(db, 'demo_examiners', '');
       _audit(db, ctx, 'مسح البيانات الوهمية', '', String(before - db.students.length));
       return { removed: before - db.students.length };
     }

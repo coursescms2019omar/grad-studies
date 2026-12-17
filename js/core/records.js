@@ -1,7 +1,7 @@
 // Shared record helpers used by Apps Script and by the demo API.
 var _REC = (typeof require !== 'undefined' && typeof module !== 'undefined')
-  ? Object.assign({}, require('./status.js'), require('./timeline.js'))
-  : { deriveStatus: deriveStatus, computeTimeline: computeTimeline };
+  ? Object.assign({}, require('./status.js'), require('./timeline.js'), require('./arabic.js'))
+  : { deriveStatus: deriveStatus, computeTimeline: computeTimeline, normalizeArabic: normalizeArabic };
 
 var NUMERIC_SETTINGS = ['red_months', 'yellow_months', 'minister_months'];
 
@@ -113,6 +113,78 @@ function continuityReturnsLeft(student, events) {
 }
 
 // The shared password: at least 8 characters, letters and digits together, because the system's address is public.
-function strongPassword(p) { p = String(p || ''); return p.length >= 8 && /\d/.test(p) && /[^\d\s]/.test(p); }
+// The unit's login code: 4 digits typed on the keypad. 1234 is the default (and shown on the demo), so it must be changed;
+// one digit four times is the first thing anyone tries.
+var DEFAULT_PIN = '1234';
+function pinProblem(p) {
+  p = String(p == null ? '' : p);
+  if (!/^[0-9]{4}$/.test(p)) return 'الرمز 4 أرقام';
+  if (p === DEFAULT_PIN) return 'اختر رمزاً غير 1234';
+  if (/^(\d)\1{3}$/.test(p)) return 'رمز من رقم واحد مكرر يسهل تخمينه';
+  return '';
+}
 
-if (typeof module !== 'undefined') module.exports = { settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, strongPassword, pendingFailDecision, pendingDecisionKind, examAttemptsLeft, COURSE_FAIL_REASON, EXAM_FAIL_REASON, MAX_EXAM_ATTEMPTS, continuityReturnsLeft, MAX_CONTINUITY_RETURNS, gradeRule, parseGrade, finalGrade };
+// ---- Defense committees (ست إيمان's work) ----
+var DEFENSE_ROLES = ['رئيساً', 'عضواً', 'عضواً ومشرفاً'];
+// Members besides the supervisors, as in the unit's three administrative orders (diploma 3, master 4, PhD 6 with one supervisor).
+var USUAL_DEFENSE_MEMBERS = { 'دبلوم عالي': 2, 'ماجستير': 3, 'دكتوراه': 5 };
+var DEFENSE_HALL = 'قاعة المناقشة في الكلية';
+// A name as compared for duplicates: titles before it («د.», «أ.د.», «أ.م.د.», «م.د.», «م.م.») do not count.
+function examinerKey(name) { return _REC.normalizeArabic(String(name || '').replace(/^\s*(?:(?:أ|م|د)\.\s*)+/, '')); }
+function _exName(db, id) { var e = (db.examiners || []).filter(function (x) { return x.id === id; })[0]; return e ? e.name : id; }
+
+// errors: what stops the save; note: the usual size, said but not enforced. otherIds: the student's other committee.
+function committeeCheck(student, members, otherIds, kind, db) {
+  var errors = [], note = '', seen = {}, name = function (id) { return db ? _exName(db, id) : id; };
+  (members || []).forEach(function (m) { if (seen[m.examiner_id]) errors.push('«' + name(m.examiner_id) + '» مكرر في اللجنة'); seen[m.examiner_id] = 1; });
+  (members || []).forEach(function (m) {
+    if ((otherIds || []).indexOf(m.examiner_id) >= 0) errors.push('«' + name(m.examiner_id) + '» في ' + (kind === 'استلال' ? 'لجنة المناقشة' : 'لجنة الاستلال') + ' لهذا الطالب، ولا يجوز أن يكون في اللجنتين');
+  });
+  if (kind === 'استلال') { if (!(members || []).length) errors.unshift('أضف عضواً واحداً على الأقل في لجنة الاستلال'); return { errors: errors, note: '' }; }
+  var chairs = members.filter(function (m) { return m.role === 'رئيساً'; }).length, sups = members.filter(function (m) { return m.role === 'عضواً ومشرفاً'; }).length;
+  if (chairs !== 1) errors.unshift('اختر رئيساً واحداً للجنة');
+  if (!sups) errors.push('أضف المشرف بصفة «عضواً ومشرفاً»');
+  var usual = USUAL_DEFENSE_MEMBERS[student.degree];
+  if (usual && members.length !== usual + Math.max(sups, 1)) note = 'العدد المعتاد لـ' + student.degree + ' ' + (usual + Math.max(sups, 1)) + ' أعضاء';
+  return { errors: errors, note: note };
+}
+
+// What clashes with a defense of this student on this date: another master/PhD defense that day (when this one is
+// master/PhD), or one of the committee members (examinerIds, else the saved committee) on another committee that day.
+// Students no longer studying (withdrawn, transferred, terminated) do not block anyone.
+function defenseClashes(db, studentId, date, examinerIds) {
+  if (!date) return [];
+  var me = db.students.filter(function (s) { return s.id === studentId; })[0], out = [], big = { 'ماجستير': 1, 'دكتوراه': 1 };
+  var gone = { 'منسحب': 1, 'منقول': 1, 'مرقّن قيده': 1 };
+  var mine = examinerIds || (db.committee || []).filter(function (c) { return c.student_id === studentId && c.kind === 'مناقشة'; }).map(function (c) { return c.examiner_id; });
+  (db.research || []).forEach(function (r) {
+    if (r.student_id === studentId || r.defense_date !== date) return;
+    var other = db.students.filter(function (s) { return s.id === r.student_id; })[0];
+    if (!other || gone[other.status]) return;
+    if (me && big[me.degree] && big[other.degree]) out.push({ kind: 'day', text: 'يوجد في هذا اليوم مناقشة ' + other.degree + ' للطالب ' + other.name });
+    (db.committee || []).forEach(function (c) {
+      if (c.student_id === other.id && c.kind === 'مناقشة' && mine.indexOf(c.examiner_id) >= 0)
+        out.push({ kind: 'person', text: '«' + _exName(db, c.examiner_id) + '» في لجنة مناقشة ' + other.name + ' في اليوم نفسه' });
+    });
+  });
+  return out;
+}
+
+// The file's checklist, in Iman's order; the label is the first thing still missing (or held, once the day has come).
+function defenseStage(student, research, committee, todayIso) {
+  var r = research || {}, defense = (committee || []).filter(function (c) { return c.kind === 'مناقشة'; }), plag = (committee || []).filter(function (c) { return c.kind === 'استلال'; });
+  // the day has come (or a defense recorded long ago in step 6, with no file): it was held
+  if (r.defense_date && r.defense_date <= todayIso) return { key: 'held', label: 'نوقش', done: 6 };
+  var steps = [
+    ['dossier', 'بانتظار المحضر', !!r.dossier_date],
+    ['defense', 'تسجيل لجنة المناقشة', !committeeCheck(student, defense, [], 'مناقشة').errors.length],
+    ['plag', 'تسجيل لجنة الاستلال', plag.length > 0],
+    ['confirm', 'بانتظار تأكيد القسم', !!r.confirmed_at],
+    ['date', 'تحديد الموعد', !!(r.defense_date && r.defense_time)],
+    ['order', 'إصدار الأمر الإداري', !!r.defense_order]
+  ];
+  for (var i = 0; i < steps.length; i++) if (!steps[i][2]) return { key: steps[i][0], label: steps[i][1], done: i };
+  return { key: 'issued', label: 'صدر الأمر', done: steps.length };
+}
+
+if (typeof module !== 'undefined') module.exports = { DEFENSE_ROLES, USUAL_DEFENSE_MEMBERS, DEFENSE_HALL, examinerKey, committeeCheck, defenseClashes, defenseStage, settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, DEFAULT_PIN, pinProblem, pendingFailDecision, pendingDecisionKind, examAttemptsLeft, COURSE_FAIL_REASON, EXAM_FAIL_REASON, MAX_EXAM_ATTEMPTS, continuityReturnsLeft, MAX_CONTINUITY_RETURNS, gradeRule, parseGrade, finalGrade };

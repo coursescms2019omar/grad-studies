@@ -2,7 +2,8 @@
 var App = { boot: null, user: null, rows: null, db: null };
 (function () {
   var NAV = [['home', 'الرئيسية', 'home'], ['students', 'الطلبة', 'users'], ['courses', 'إدخال النتائج', 'check'],
-    ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout'], ['report', 'المدة المتبقية', 'hourglass'], ['settings', 'الإعدادات', 'lock']];
+    ['add', 'إضافة طالب', 'add'], ['import', 'استيراد دفعة', 'upload'], ['letters', 'كتب التأييد', 'file'], ['templates', 'قوالب الكتب', 'layout'], ['report', 'المدة المتبقية', 'hourglass'], ['settings', 'الإعدادات', 'lock'],
+    ['dcal', 'رزنامة المناقشات', 'calendar'], ['dfiles', 'ملفات المناقشة', 'sheet'], ['dex', 'الأساتذة', 'user']];
   App.title = function (sheet, key) { var c = SCHEMA.sheets[sheet].columns.filter(function (x) { return x[0] === key; })[0]; return c ? c[1] : key; };
   App.today = function () { return App.boot ? App.boot.today || todayBaghdad(new Date()) : todayBaghdad(new Date()); };
   // The browser keeps a copy of the data (App.db): loaded once at login, merged after each save,
@@ -46,18 +47,27 @@ var App = { boot: null, user: null, rows: null, db: null };
   App.go = function (hash) { if (location.hash === '#' + hash) render(); else location.hash = '#' + hash; };
 
   // Navigation in groups, like the ministry system: a group title that folds, items with count badges.
-  var GROUPS = [['work', 'العمل اليومي', ['home', 'students', 'courses', 'add']], ['books', 'الإدخال والكتب', ['import', 'letters', 'templates']], ['reports', 'التقارير', ['report']], ['sys', 'النظام', ['settings']]];
+  var GROUPS = [['work', 'العمل اليومي', ['home', 'students', 'courses', 'add']], ['books', 'الإدخال والكتب', ['import', 'letters', 'templates']], ['defense', 'المناقشات', ['dcal', 'dfiles', 'dex']], ['reports', 'التقارير', ['report']], ['sys', 'النظام', ['settings']]];
   var GROUP_OF = {}; GROUPS.forEach(function (g) { g[2].forEach(function (r) { GROUP_OF[r] = g[1]; }); });
   var NAMES = {}; NAV.forEach(function (n) { NAMES[n[0]] = n; });
   var folded = function () { try { return JSON.parse(localStorage.getItem('gs_nav_folded') || '{}'); } catch (e) { return {}; } };
-  function frame(route, isStudent) {
+  function frame(route, sub) {
     var rows = App.rows || [], ses = Api.session(), weak = !APP_CONFIG.DEMO && !!(ses && ses.weak);
     var urgent = rows.filter(function (r) { return r.timeline.color === 'red' || r.timeline.color === 'expired'; }).length;
     var inCourses = rows.filter(function (r) { return r.student.status === 'مرحلة الكورسات' || r.student.status === 'عائد بالاستمرارية'; }).length;
     var cnt = { home: urgent ? '<span class="cnt hot" title="أقل من 3 أشهر أو انتهت">' + urgent + '</span>' : '',
       students: '<span class="cnt">' + rows.length + '</span>', report: (function () { var r = nearEndReport(rows, App.today(), 3), n = r.soon.length + r.ended.length; return n ? '<span class="cnt hot" title="3 أشهر فأقل أو انتهت">' + n + '</span>' : ''; })(), courses: inCourses ? '<span class="cnt">' + inCourses + '</span>' : '' };
     var fold = folded();
-    var crumb = isStudent ? '<a href="#students">الطلبة</a>' + Icon('chevl', 14) + '<span>صفحة الطالب</span>'
+    // the defense counts: defenses in the next 30 days, files still needing work, examiners in the database
+    if (App.db && window.Def) {
+      var soon = Def.addDays(App.today(), 30), up = App.db.research.filter(function (r) { var st = Def.student(r.student_id); return r.defense_date && r.defense_date >= App.today() && r.defense_date <= soon && st && !Def.GONE[st.status]; }).length;
+      var todo = Def.files().filter(function (st) { return Def.WORK[Def.stage(st).key]; }).length;
+      cnt.dcal = up ? '<span class="cnt" title="مناقشات الثلاثين يوماً القادمة">' + up + '</span>' : '';
+      cnt.dfiles = todo ? '<span class="cnt hot" title="ملفات استُلم محضرها ولم يصدر أمرها بعد">' + todo + '</span>' : '';
+      cnt.dex = '<span class="cnt">' + (App.db.examiners || []).length + '</span>';
+    }
+    var crumb = sub === 'student' ? '<a href="#students">الطلبة</a>' + Icon('chevl', 14) + '<span>صفحة الطالب</span>'
+      : sub === 'dfile' ? '<span>المناقشات</span>' + Icon('chevl', 14) + '<a href="#dfiles">ملفات المناقشة</a>' + Icon('chevl', 14) + '<span>ملف المناقشة</span>'
       : '<span>' + (GROUP_OF[route] || '') + '</span>' + Icon('chevl', 14) + '<span>' + ((NAMES[route] || [])[1] || '') + '</span>';
     return '<div class="shell" id="frame"><header class="topbar"><button class="menu" id="menu" aria-label="القائمة">' + Icon('menu', 20) + '</button>' +
       '<a class="brand" href="#home"><img src="img/csm-logo.jpg" alt="شعار كلية علوم الحاسوب والرياضيات"><div><b>نظام الدراسات العليا</b><small>كلية علوم الحاسوب والرياضيات</small></div></a>' +
@@ -69,7 +79,7 @@ var App = { boot: null, user: null, rows: null, db: null };
             return '<a class="nv' + (route === r ? ' on' : '') + '" href="#' + r + '"' + (route === r ? ' aria-current="page"' : '') + '>' + Icon(n[2], 19) + '<span>' + n[1] + '</span>' + (cnt[r] || '') + '</a>'; }).join('') + '</div></div>'; }).join('') +
       '<div class="side-foot"><div class="credit">designed by OMAR INAAM</div></div></aside>' +
       '<div class="veil-nav" id="veil-nav"></div><main>' + (weak && route !== 'settings' ? '<div class="weak-pass" role="alert">' + Icon('alert', 18) +
-      '<span>كلمة المرور ما زالت الافتراضية أو قصيرة يسهل تخمينها، وعنوان النظام عام على الإنترنت. <a href="#settings">غيّرها من الإعدادات</a></span></div>' : '') +
+      '<span>رمز الدخول ما زال 1234، وعنوان النظام عام على الإنترنت. <a href="#settings">غيّره من الإعدادات</a></span></div>' : '') +
       '<nav class="crumbs" aria-label="المسار">' + crumb + '</nav><div id="view"></div></main></div>';
   }
 
@@ -103,8 +113,8 @@ var App = { boot: null, user: null, rows: null, db: null };
       await App.loadRows();
     } catch (e) { app.innerHTML = '<p class="boot err">' + UI.esc(e.message) + '</p>'; return; }
     if (!Views[route] || route === 'login') { route = 'home'; param = ''; }
-    var navRoute = route === 'student' ? 'students' : route;
-    app.innerHTML = frame(navRoute, route === 'student');
+    var navRoute = route === 'student' ? 'students' : route === 'dfile' ? 'dfiles' : route;
+    app.innerHTML = frame(navRoute, route === 'student' || route === 'dfile' ? route : '');
     wire(); Api.notify();
     var view = document.getElementById('view');
     try { await Views[route](view, decodeURIComponent(param)); }

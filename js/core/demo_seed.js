@@ -66,7 +66,7 @@ function buildDemo(TODAY, stamp) {
   var m = function (n) { return _DS.addMonths(TODAY, n); };
   var d = function (n) { var t = new Date(TODAY + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   var passed = function () { return _demoPassed(stamp); };
-  var db = { students: [], courses: [], exams: [], research: [], extensions: [], events: [], letters: [], audit: [],
+  var db = { students: [], courses: [], exams: [], research: [], extensions: [], events: [], letters: [], committee: [], examiners: [], audit: [],
     settings: DEMO_SETTINGS.map(function (r) { return Object.assign({}, r); }), lists: _DS.listsToRows(DEMO_LISTS),
     synonyms: DEMO_SYNONYMS.map(function (r) { return Object.assign({}, r); }), letter_types: DEMO_TYPES.map(function (t) { return Object.assign({}, t); }),
     users: [],
