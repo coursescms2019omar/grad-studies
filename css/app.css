@@ -552,3 +552,4 @@ input[list]::-webkit-calendar-picker-indicator{opacity:.4;cursor:pointer;margin:
 
 .df-legend i.lg-dot{width:10px;height:10px;border-radius:50%;background:#7d93e8;border:2px solid #7d93e8}.df-legend i.lg-dot.phd{background:#2cc4ad;border-color:#2cc4ad}.df-legend i.lg-dot.dip{background:#f2b632;border-color:#f2b632}.df-legend i.lg-dot.ring{background:transparent;border-color:#6b7a8a}
 .df-chip[hidden]{display:none}
+.pin-dots input{-webkit-text-security:disc}
