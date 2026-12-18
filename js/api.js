@@ -10,7 +10,7 @@ var Api = (function () {
   var KEY = 'gs_session', mem = null;
   var LOCAL_READS = { bootstrap: 1, listStudents: 1, getStudent: 1, courseSheet: 1, startup: 1 };
   var INSTANT = { updateStudent: 'تعديل البيانات', saveCourses: 'نتائج الكورسات', saveExam: 'الامتحان الشامل', saveResearch: 'مرحلة البحث',
-    addExtension: 'التمديد', addEvent: 'تغيير الحالة', logLetter: 'تسجيل الكتاب', setLetterNo: 'رقم الكتاب', updateLetterType: 'إعدادات الكتاب',
+    addExtension: 'التمديد', addEvent: 'تغيير الحالة', logLetter: 'تسجيل الكتاب', setLetterNo: 'رقم الكتاب', updateLetterType: 'إعدادات الكتاب', deleteLetterType: 'حذف الكتاب',
     setTemplateTags: 'حقول القوالب', createStudent: 'إضافة الطالب', setSetting: 'الإعدادات',
     saveCommittee: 'لجنة المناقشة', saveDefense: 'ملف المناقشة', saveExaminer: 'قاعدة الأساتذة', deleteExaminer: 'حذف الأستاذ', importExaminers: 'استيراد الأساتذة' };
   function session() { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null') || mem; } catch (e) { return mem; } }

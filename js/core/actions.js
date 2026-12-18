@@ -106,7 +106,7 @@ function _studentRecords(db, id) {
 
 // What a save sends back so the browser copy stays equal to the sheet.
 function freshFor(db, action, a, result) {
-  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, setTemplateTags: 1, setSetting: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1, saveExaminer: 1, deleteExaminer: 1, importExaminers: 1, saveDefense: 1 };
+  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, deleteLetterType: 1, setTemplateTags: 1, setSetting: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1, saveExaminer: 1, deleteExaminer: 1, importExaminers: 1, saveDefense: 1 };
   if (bulk[action]) return { snapshot: { data: _pick(db, DATA_SHEETS), config: _pick(db, CONFIG_SHEETS) } };
   var ids = [];
   var add = function (id) { if (id && ids.indexOf(id) < 0 && db.students.some(function (s) { return s.id === id; })) ids.push(id); };
@@ -474,6 +474,13 @@ function createActions() {
       var t = _type(db, a.name);
       ['color', 'extra_fields', 'default_recipient', 'active', 'template_tags'].forEach(function (k) { if (a.patch && k in a.patch) t[k] = a.patch[k]; });
       _audit(db, ctx, 'تعديل نوع كتاب', '', t.name); return t;
+    },
+    // The template file stays in the Drive folder; letters already issued keep the type's name in their record.
+    deleteLetterType: function (db, a, ctx) {
+      var t = _type(db, a.name);
+      if (t.linked_step) throw new Error('هذا الكتاب مرتبط بخطوة في صفحة الطالب، فلا يُحذف');
+      db.letter_types = db.letter_types.filter(function (x) { return x !== t; });
+      _audit(db, ctx, 'حذف نوع كتاب', '', t.name); return { name: t.name };
     },
     clearDemo: function (db, a, ctx) {
       var ids = _demoIds(db), set = {};

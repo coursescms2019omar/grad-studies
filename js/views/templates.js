@@ -104,8 +104,13 @@ Views.templates = async function (el) {
     UI.modal('تعديل: ' + te.name, '<label class="f">لون الزر<input type="color" name="color" value="' + UI.esc(te.color || '#5b5bd6') + '"></label>' +
       '<label class="f">حقول تُكتب عند الإصدار (افصل بينها بفاصلة)<input name="extra_fields" value="' + UI.esc(te.extra_fields || '') + '" placeholder="مثال: الغرض"></label>' +
       '<label class="f">الجهة المعتادة<input name="default_recipient" value="' + UI.esc(te.default_recipient || '') + '"></label>',
-      [{ label: 'حفظ', cls: 'pri', onClick: async function (f) { await Api.call('updateLetterType', { name: te.name, patch: UI.formData(f) }); refresh('حُفظ: ' + te.name); } }, { label: 'إلغاء' }]);
+      [{ label: 'حفظ', cls: 'pri', onClick: async function (f) { await Api.call('updateLetterType', { name: te.name, patch: UI.formData(f) }); refresh('حُفظ: ' + te.name); } }]
+        .concat(te.linked_step ? [] : [{ label: 'حذف الكتاب', cls: 'danger', onClick: function () { delDialog(te); return false; } }]).concat([{ label: 'إلغاء' }]));
   });
+  function delDialog(te) {
+    UI.modal('حذف كتاب', '<p>سيُحذف «' + UI.esc(te.name) + '» وزره من شاشة كتب التأييد. الكتب التي صدرت به سابقاً تبقى في السجل.</p>',
+      [{ label: 'حذف', cls: 'danger', onClick: async function () { await Api.call('deleteLetterType', { name: te.name }); refresh('حُذف «' + te.name + '»'); } }, { label: 'إلغاء' }]);
+  }
   list.addEventListener('change', async function (e) {
     var inp = e.target.closest('[data-up]'); if (!inp || !inp.files[0]) return;
     var t = types[+inp.dataset.up], file = inp.files[0]; inp.value = '';
