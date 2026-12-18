@@ -553,3 +553,5 @@ input[list]::-webkit-calendar-picker-indicator{opacity:.4;cursor:pointer;margin:
 .df-legend i.lg-dot{width:10px;height:10px;border-radius:50%;background:#7d93e8;border:2px solid #7d93e8}.df-legend i.lg-dot.phd{background:#2cc4ad;border-color:#2cc4ad}.df-legend i.lg-dot.dip{background:#f2b632;border-color:#f2b632}.df-legend i.lg-dot.ring{background:transparent;border-color:#6b7a8a}
 .df-chip[hidden]{display:none}
 .pin-dots input{-webkit-text-security:disc}
+/* defense files list: names in deep blue, no underline (a click opens the file) */
+#dfb a.name{color:#1f3f94;text-decoration:none}#dfb a.name:hover{color:#142c6e}#dfb a.name:focus-visible{outline:2px solid var(--pri);outline-offset:2px;border-radius:4px}
