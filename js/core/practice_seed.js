@@ -94,16 +94,23 @@ function buildPractice(db, todayIso, ctx) {
       if (english && chance(0.75)) { patch.english_letter_no = order('ل'); patch.english_letter_date = add(start, 9); }
       var late = ['soon', 'ended', 'extended', 'extended2', 'defended', 'graduated', 'postponed'].indexOf(kind) >= 0;
       if (late && (!english || patch.english_letter_no)) { patch.lang_evaluator = pick(SUP); patch.lang_delivery_date = add(start, 12 * Y - 4); }
-      if (late && chance(0.7)) { patch.sci_evaluator = pick(SUP); patch.sci_delivery_date = add(start, 12 * Y - 3); patch.sci_grade = pick(['جيد جداً', 'امتياز', 'جيد']); }
+      if (late && patch.lang_delivery_date && chance(0.7)) { patch.sci_evaluator = pick(SUP); patch.sci_delivery_date = add(start, 12 * Y - 3); patch.sci_grade = pick(['جيد جداً', 'امتياز', 'جيد']); }
       if (kind === 'defended' || kind === 'graduated') {
         if (!patch.lang_evaluator) { patch.english_letter_no = patch.english_letter_no || order('ل'); patch.english_letter_date = patch.english_letter_date || add(start, 9); patch.lang_evaluator = pick(SUP); patch.lang_delivery_date = add(start, 12 * Y - 4); }
-        patch.defense_order = order('م'); patch.defense_order_date = add(start, 12 * Y - 2);
-        patch.defense_date = kind === 'defended' ? add(todayIso, 0, -10 - i * 7) : add(start, 12 * Y - 1);
-        if (kind === 'graduated') { patch.grad_order = order('خ'); patch.grad_order_date = add(start, 12 * Y + 1); }
-        // the graduates mostly have their grades and final grade; the defended ones wait for the office to enter them
-        if (kind === 'graduated' && chance(0.75)) { patch.courses_avg = String(70 + Math.floor(rnd() * 250) / 10); patch.defense_grade = String(75 + Math.floor(rnd() * 23)); }
+        if (!patch.sci_evaluator && degree !== 'دبلوم عالي') { patch.sci_evaluator = pick(SUP); patch.sci_delivery_date = add(start, 12 * Y - 3); patch.sci_grade = 'جيد جداً'; }
       }
       A.saveResearch(db, { student_id: id, patch: patch }, ctx);
+      if (kind === 'defended' || kind === 'graduated') {
+        // a defense already held, as recorded before the defense files (old records): written into the research row
+        var row = db.research.filter(function (x) { return x.student_id === id; })[0];
+        row.defense_order = order('م'); row.defense_order_date = add(start, 12 * Y - 2);
+        row.defense_date = kind === 'defended' ? add(todayIso, 0, -10 - i * 7) : add(start, 12 * Y - 1);
+        var after = {};
+        if (kind === 'graduated') { after.grad_order = order('خ'); after.grad_order_date = add(start, 12 * Y + 1); }
+        // the graduates mostly have their grades and final grade; the defended ones wait for the office to enter them
+        if (kind === 'graduated' && chance(0.75)) { after.courses_avg = String(70 + Math.floor(rnd() * 250) / 10); after.defense_grade = String(75 + Math.floor(rnd() * 23)); }
+        A.saveResearch(db, { student_id: id, patch: after }, ctx);   // also brings the status up to date
+      }
       if (kind === 'extended' || kind === 'extended2') A.addExtension(db, { student_id: id, months: 6, order_no: order('ت'), order_date: add(start, 12 * Y, -15) }, ctx);
       if (kind === 'extended2') A.addExtension(db, { student_id: id, months: 6, order_no: order('ت'), order_date: add(start, 12 * Y + 6, -15) }, ctx);
       if (kind === 'postponed') A.addEvent(db, { student_id: id, new_status: 'مؤجل', postpone_type: 'كورس', reason: 'ظرف صحي', order_no: order('د'), order_date: add(todayIso, 0, -12) }, ctx);
@@ -161,7 +168,10 @@ function practiceDefenses(db, ids, todayIso, ctx, A, add, rnd, SUP) {
   var onDay = {};   // people already on a committee on a given day: the next file that day takes others (no unintended clash)
   var file = function (s, level, date, allow) {
     var r = db.research.filter(function (x) { return x.student_id === s.id; })[0] || {};
-    if (!r.sci_evaluator) A.saveResearch(db, { student_id: s.id, patch: { sci_evaluator: SUP[Math.floor(rnd() * SUP.length)], sci_delivery_date: add(todayIso, -1), sci_grade: 'جيد جداً' } }, ctx);
+    // the research steps the file needs, in their order
+    if (s.thesis_lang === 'إنجليزية' && !r.english_letter_no) A.saveResearch(db, { student_id: s.id, patch: { english_letter_no: 'ل/' + (100 + Math.floor(rnd() * 800)), english_letter_date: add(todayIso, 0, -60) } }, ctx);
+    if (!r.lang_delivery_date) A.saveResearch(db, { student_id: s.id, patch: { lang_evaluator: SUP[Math.floor(rnd() * SUP.length)], lang_delivery_date: add(todayIso, 0, -45) } }, ctx);
+    if (!r.sci_evaluator && s.degree !== 'دبلوم عالي') A.saveResearch(db, { student_id: s.id, patch: { sci_evaluator: SUP[Math.floor(rnd() * SUP.length)], sci_delivery_date: add(todayIso, -1), sci_grade: 'جيد جداً' } }, ctx);
     A.saveDefense(db, { student_id: s.id, patch: { dossier_date: add(todayIso, 0, -20), dept_letter_no: String(200 + Math.floor(rnd() * 300)), dept_letter_date: add(todayIso, 0, -26), plag_ratio: String(5 + Math.floor(rnd() * 15)) } }, ctx);
     if (level < 2) return;
     var busy = (date && onDay[date]) || [], sup = (r.supervisor && find(r.supervisor)) || pool[0], n = { 'دبلوم عالي': 2, 'ماجستير': 3, 'دكتوراه': 5 }[s.degree];

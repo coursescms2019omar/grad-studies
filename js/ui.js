@@ -65,19 +65,20 @@ var UI = (function () {
   function modal(title, bodyHtml, actions) {
     var root = document.getElementById('modal-root');
     root.innerHTML = '<div class="veil"><form class="dialog" novalidate><h2>' + esc(title) + '</h2>' + bodyHtml +
-      '<p class="err" data-err></p><div class="row">' + actions.map(function (a, i) {
+      '<p class="err" data-err></p><div class="row acts">' + actions.map(function (a, i) {
         return '<button type="' + (i === 0 ? 'submit' : 'button') + '" class="btn ' + (a.cls || '') + '" data-i="' + i + '">' + esc(a.label) + '</button>'; }).join('') +
       '</div></form></div>';
     var form = root.querySelector('form'), close = function () { root.innerHTML = ''; };
     var run = async function (i) {
       var a = actions[i]; if (!a.onClick) return close();
-      var b = form.querySelector('button[data-i="' + i + '"]'); if (b.disabled) return;
+      var b = form.querySelector('.acts > button[data-i="' + i + '"]'); if (b.disabled) return;
       var slow = setTimeout(function () { busy(b, true); }, 150); // only a save that waits for the server shows this
       try { var r = await a.onClick(form); if (r !== false) close(); } catch (e) { form.querySelector('[data-err]').textContent = e.message; }
       finally { clearTimeout(slow); busy(b, false); }
     };
     form.addEventListener('submit', function (e) { e.preventDefault(); run(0); });
-    form.querySelectorAll('button[type=button]').forEach(function (b) { b.onclick = function () { run(+b.dataset.i); }; });
+    // only the dialog's own buttons (a button inside the body, such as a row's delete, is not one of them)
+    form.querySelectorAll('.acts > button[type=button]').forEach(function (b) { b.onclick = function () { run(+b.dataset.i); }; });
     root.querySelector('.veil').addEventListener('click', function (e) { if (e.target.classList.contains('veil')) close(); });
     form.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); close(); } });
     var first = form.querySelector('input,select,textarea'); if (first) first.focus();

@@ -29,15 +29,22 @@ function researchClosedReason(student, courses, exams) {
   return null;
 }
 
-function researchStepRules(student, research) {
+function researchStepRules(student, research, todayIso) {
   research = research || {};
-  var english = student.thesis_lang === 'إنجليزية';
+  var english = student.thesis_lang === 'إنجليزية', r = research;
   var steps = [1, 2, 3, 4, 5, 6, 7].filter(function (n) {
     if (n === 3) return english;
     if (n === 5) return student.degree !== 'دبلوم عالي';
     return true;
   });
-  return { visibleSteps: steps,
+  // Each step waits for the one before it (the server refuses the same): the title and supervisor first, the language
+  // evaluation before the scientific one, the graduation order after the defense has been held.
+  var first = r.title && r.supervisor ? null : 'سجّل العنوان والمشرف أولاً', blocked = {};
+  [2, 3, 4, 5, 7].forEach(function (n) { if (first) blocked[n] = first; });
+  if (!blocked[4] && english && !r.english_letter_no) blocked[4] = 'يجب تسجيل كتاب الكتابة بالإنجليزية أولاً';
+  if (!blocked[5] && !r.lang_delivery_date) blocked[5] = 'سجّل التسليم للمقيّم اللغوي أولاً';
+  if (!blocked[7] && !(r.defense_date && (!todayIso || r.defense_date <= todayIso))) blocked[7] = 'يُسجَّل أمر التخرج بعد المناقشة';
+  return { visibleSteps: steps, blocked: blocked,
     blockedStep4Reason: english && !research.english_letter_no ? 'يجب تسجيل كتاب الكتابة بالإنجليزية أولاً' : null };
 }
 

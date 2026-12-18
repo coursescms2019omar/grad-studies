@@ -7,7 +7,7 @@ var _ACT = (typeof require !== 'undefined' && typeof module !== 'undefined')
       recompute: recompute, nextCourseAttempt: nextCourseAttempt, applyEvent: applyEvent, settingsFromRows: settingsFromRows, listsFromRows: listsFromRows, continuityReturnsLeft: continuityReturnsLeft,
       finalGrade: finalGrade, parseGrade: parseGrade, pendingDecisionKind: pendingDecisionKind, examAttemptsLeft: examAttemptsLeft,
       researchClosedReason: researchClosedReason, EXAM_FAIL_REASON: EXAM_FAIL_REASON, committeeCheck: committeeCheck, defenseClashes: defenseClashes,
-      examinerKey: examinerKey, DEFENSE_ROLES: DEFENSE_ROLES, DEFENSE_HALL: DEFENSE_HALL };
+      examinerKey: examinerKey, DEFENSE_ROLES: DEFENSE_ROLES, DEFENSE_HALL: DEFENSE_HALL, defenseFileBlocked: defenseFileBlocked };
 
 var RELATED_SHEETS = ['courses', 'exams', 'research', 'extensions', 'events', 'letters', 'committee'];
 
@@ -22,6 +22,25 @@ function _defenseStudent(db, id) {
   if (closed) throw new Error(closed);
   if (s.status === 'خريج') throw new Error('الطالب خريج: ملف مناقشته مغلق');
   return s;
+}
+// The defense file starts once the research steps before it are recorded (the dossier carries both evaluations).
+function _fileOpen(s, r) { var why = _ACT.defenseFileBlocked(s, r); if (why) throw new Error(why); }
+var _DEFENSE_KEYS = ['defense_order', 'defense_order_date', 'defense_date', 'defense_time', 'defense_hall'];
+// Research steps in order: each needs the one before it recorded, and a step is not emptied while a later one stands.
+var _STEP_KEYS = { title: ['title', 'supervisor'], later: ['new_title', 'title_change_order', 'title_change_order_date', 'english_letter_no', 'english_letter_date',
+  'lang_evaluator', 'lang_delivery_date', 'sci_evaluator', 'sci_delivery_date', 'sci_grade', 'grad_order', 'grad_order_date'], sci: ['sci_evaluator', 'sci_delivery_date', 'sci_grade'] };
+function _stepOrder(s, before, patch, today, fromLetter) {
+  var after = Object.assign({}, before, patch), has = function (o, keys) { return keys.some(function (k) { return !!o[k]; }); };
+  var touched = function (keys) { return keys.some(function (k) { return k in patch && String(patch[k] || '') !== String(before[k] || ''); }); };
+  if (touched(_STEP_KEYS.later.concat(_STEP_KEYS.title)) && has(after, _STEP_KEYS.later) && !(after.title && after.supervisor))
+    throw new Error(before.title && before.supervisor ? 'لا يُحذف العنوان أو المشرف وبعدهما خطوات مسجّلة' : 'سجّل العنوان والمشرف أولاً');
+  if (touched(_STEP_KEYS.sci.concat(['lang_delivery_date'])) && has(after, _STEP_KEYS.sci) && !after.lang_delivery_date)
+    throw new Error(before.lang_delivery_date ? 'لا يُحذف التسليم للمقيّم اللغوي وبعده التقويم العلمي' : 'سجّل التسليم للمقيّم اللغوي أولاً');
+  // the language evaluation first; both on the same day is fine
+  if (!fromLetter && touched(['sci_delivery_date', 'lang_delivery_date']) && after.sci_delivery_date && after.lang_delivery_date && after.sci_delivery_date < after.lang_delivery_date)
+    throw new Error('التسليم للمقيّم العلمي لا يسبق التسليم للمقيّم اللغوي (يجوز في اليوم نفسه)');
+  if (touched(['grad_order', 'grad_order_date']) && (after.grad_order || after.grad_order_date) && !(after.defense_date && after.defense_date <= today))
+    throw new Error('يُسجَّل أمر التخرج بعد المناقشة');
 }
 function _researchRow(db, s) { var r = db.research.filter(function (x) { return x.student_id === s.id; })[0]; if (!r) { r = { student_id: s.id }; db.research.push(r); } return r; }
 function _exNameA(db, id) { var e = (db.examiners || []).filter(function (x) { return x.id === id; })[0]; return e ? e.name : id; }
@@ -87,7 +106,7 @@ function _studentRecords(db, id) {
 
 // What a save sends back so the browser copy stays equal to the sheet.
 function freshFor(db, action, a, result) {
-  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, setTemplateTags: 1, setSetting: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1, saveExaminer: 1, deleteExaminer: 1, saveDefense: 1 };
+  var bulk = { importStudents: 1, clearDemo: 1 }, config = { saveTemplate: 1, addLetterType: 1, updateLetterType: 1, setTemplateTags: 1, setSetting: 1, logLetter: 1, saveTemplateMeta: 1, addLetterTypeMeta: 1, saveExaminer: 1, deleteExaminer: 1, importExaminers: 1, saveDefense: 1 };
   if (bulk[action]) return { snapshot: { data: _pick(db, DATA_SHEETS), config: _pick(db, CONFIG_SHEETS) } };
   var ids = [];
   var add = function (id) { if (id && ids.indexOf(id) < 0 && db.students.some(function (s) { return s.id === id; })) ids.push(id); };
@@ -139,9 +158,8 @@ function createActions() {
   return {
     // One shared password (checked by the host); the name written in letters and the log comes from the settings.
     writerName: function (db) { return _settings(db).writer_name || 'شعبة الدراسات العليا'; },
-    deanName: function (db) { return _settings(db).dean_name || ''; },
     setSetting: function (db, a, ctx) {
-      if (['writer_name', 'dean_name'].indexOf(a.key) < 0) throw new Error('لا يمكن تغيير هذا الإعداد من هنا');
+      if (['writer_name'].indexOf(a.key) < 0) throw new Error('لا يمكن تغيير هذا الإعداد من هنا');
       var v = String(a.value == null ? '' : a.value).trim(), row = db.settings.filter(function (r) { return r.key === a.key; })[0];
       if (row) row.value = v; else db.settings.push({ key: a.key, value: v });
       _audit(db, ctx, 'تعديل إعداد', '', a.key + ' = ' + v);
@@ -251,6 +269,9 @@ function createActions() {
       var s = _find(db, a.student_id), r = db.research.filter(function (x) { return x.student_id === s.id; })[0], rl = _rel(db, s.id);
       var closed = _ACT.researchClosedReason(s, rl.courses, rl.exams); if (closed) throw new Error(closed);
       if (r) _checkVersion(r, a.baseUpdatedAt);
+      // the order and the defense date come from the defense file (dossier, committees, confirmation, date, order)
+      _DEFENSE_KEYS.forEach(function (k) { if (k in a.patch && String(a.patch[k] || '') !== String((r || {})[k] || '')) throw new Error('يُسجَّل موعد المناقشة والأمر الإداري من ملف المناقشة'); });
+      _stepOrder(s, r || {}, a.patch, ctx.today);
       var merged = Object.assign({}, r || {}, a.patch);
       if (s.thesis_lang === 'إنجليزية' && !merged.english_letter_no && (merged.lang_delivery_date || merged.lang_evaluator)) throw new Error('يجب تسجيل كتاب الكتابة بالإنجليزية أولاً');
       // Grades come after the defense; each is a number from 0 to 100 (kept as typed, without the Arabic digits).
@@ -258,7 +279,8 @@ function createActions() {
         if (!(k in a.patch)) return;
         var g = _ACT.parseGrade(a.patch[k]);
         if (g === null) { a.patch[k] = ''; return; }
-        if (!merged.defense_date) throw new Error('تُدخل الدرجات بعد المناقشة: سجّل تاريخ المناقشة أولاً');
+        if (!merged.defense_date) throw new Error('تُدخل الدرجات بعد انعقاد المناقشة: لم يُحدَّد موعدها بعد');
+        if (merged.defense_date > ctx.today) throw new Error('تُدخل الدرجات بعد انعقاد المناقشة (' + merged.defense_date + ')');
         if (isNaN(g)) throw new Error('الدرجة يجب أن تكون رقماً، مثل 82.5');
         if (g < 0 || g > 100) throw new Error('الدرجة بين 0 و100');
         a.patch[k] = String(g);
@@ -283,13 +305,26 @@ function createActions() {
       var e = a.id ? db.examiners.filter(function (x) { return x.id === a.id; })[0] : null;
       if (a.id && !e) throw new Error('لم يُعثر على الأستاذ');
       if (!e) {
-        var n = db.examiners.reduce(function (m, x) { return Math.max(m, Number(String(x.id).replace(/\D/g, '')) || 0); }, 0) + 1;
-        e = { id: 'EX-' + String(n).padStart(3, '0'), verified_at: '' }; db.examiners.push(e);
+        // the browser picks the number for an instant save, so its copy and the server's agree; taken or malformed: a new one
+        var want = /^EX-[A-Za-z0-9]{1,24}$/.test(String(a.new_id || '')) && !db.examiners.some(function (x) { return x.id === a.new_id; }) ? a.new_id : '';
+        var n = db.examiners.reduce(function (m, x) { return Math.max(m, /^EX-\d+$/.test(x.id) ? Number(x.id.slice(3)) : 0); }, 0) + 1;
+        e = { id: want || 'EX-' + String(n).padStart(3, '0'), verified_at: '' }; db.examiners.push(e);
       } else if (['name', 'degree', 'title', 'specialty', 'workplace'].some(function (k) { return String(e[k] || '') !== v[k]; })) {
         e.verified_at = '';   // new details: the department confirms them again
       }
       Object.assign(e, v, { updated_at: ctx.stamp(), updated_by: ctx.user });
       _audit(db, ctx, 'قاعدة الأساتذة', '', e.id + ' ' + e.name); return e;
+    },
+    // A list of examiners from an Excel sheet, in one save: names already there and incomplete rows are skipped and listed.
+    importExaminers: function (db, a, ctx) {
+      var rows = a.rows || [], added = 0, skipped = [], self = this;
+      if (!rows.length) throw new Error('لا توجد صفوف للاستيراد');
+      if (rows.length > 1000) throw new Error('الملف كبير: 1000 أستاذ على الأكثر في المرة الواحدة');
+      rows.forEach(function (row) {
+        try { self.saveExaminer(db, { name: row.name, degree: row.degree, title: row.title, specialty: row.specialty, workplace: row.workplace, dept: row.dept, new_id: row.new_id }, ctx); added++; }
+        catch (err) { skipped.push({ name: String(row.name || ''), reason: err.message }); }
+      });
+      return { added: added, skipped: skipped };
     },
     deleteExaminer: function (db, a, ctx) {
       var e = (db.examiners || []).filter(function (x) { return x.id === a.id; })[0];
@@ -301,6 +336,12 @@ function createActions() {
     saveCommittee: function (db, a, ctx) {
       db.committee = db.committee || [];
       var s = _defenseStudent(db, a.student_id), kind = a.kind === 'استلال' ? 'استلال' : 'مناقشة';
+      // the order of the file first (it says what to do next), then the members themselves
+      var r0 = db.research.filter(function (x) { return x.student_id === s.id; })[0] || {};
+      _fileOpen(s, r0);
+      if (kind === 'مناقشة' && !r0.dossier_date) throw new Error('سجّل استلام المحضر أولاً');
+      if (kind === 'استلال' && _ACT.committeeCheck(s, db.committee.filter(function (c) { return c.student_id === s.id && c.kind === 'مناقشة'; }), [], 'مناقشة').errors.length)
+        throw new Error('سجّل لجنة المناقشة أولاً');
       var list = (a.members || []).map(function (m) { return { examiner_id: m.examiner_id, role: kind === 'مناقشة' ? m.role : '' }; });
       list.forEach(function (m) {
         if (!(db.examiners || []).some(function (e) { return e.id === m.examiner_id; })) throw new Error('اختر الأستاذ من قاعدة الأساتذة');
@@ -323,15 +364,22 @@ function createActions() {
       ['dossier_date', 'dept_letter_no', 'dept_letter_date', 'plag_ratio', 'defense_date', 'defense_time', 'defense_hall', 'defense_order', 'defense_order_date'].forEach(function (k) { if (a.patch && k in a.patch) p[k] = String(a.patch[k] == null ? '' : a.patch[k]).trim(); });
       var after = Object.assign({}, r, p), mine = (db.committee || []).filter(function (c) { return c.student_id === s.id; });
       var defense = mine.filter(function (c) { return c.kind === 'مناقشة'; });
+      _fileOpen(s, r);
+      if ('dossier_date' in p && !p.dossier_date && r.dossier_date && mine.length) throw new Error('لا يُحذف تاريخ المحضر وبعده لجان مسجّلة');
       if ('plag_ratio' in p && p.plag_ratio !== '') {
         var g = _ACT.parseGrade(p.plag_ratio); if (isNaN(g) || g < 0 || g > 100) throw new Error('نسبة الاستلال رقم بين 0 و100'); p.plag_ratio = String(g);
       }
       // The department's confirmation is a tick: Iman sends the committee by WhatsApp and the department confirms by phone.
       var tick = a.patch && 'confirmed' in a.patch ? !!a.patch.confirmed : null;
       if (tick && _ACT.committeeCheck(s, defense, [], 'مناقشة').errors.length) throw new Error('سجّل لجنة المناقشة كاملة قبل تأكيد القسم');
+      if (tick && !mine.some(function (c) { return c.kind === 'استلال'; })) throw new Error('سجّل لجنة الاستلال أولاً');
       if (tick === true && !r.confirmed_at) { p.confirmed_at = ctx.today; p.confirmed_by = ctx.user || ''; }
       if (tick === false) { p.confirmed_at = ''; p.confirmed_by = ''; }
       after = Object.assign({}, r, p);
+      if ('defense_date' in p && p.defense_date !== (r.defense_date || '') && (r.courses_avg || r.defense_grade))
+        throw new Error('لا يُغيَّر موعد المناقشة والدرجات مسجّلة: احذف الدرجات أولاً');
+      var dateSet = ['defense_date', 'defense_time'].some(function (k) { return k in p && p[k] && p[k] !== (r[k] || ''); });
+      if (dateSet && !after.confirmed_at) throw new Error('أشّر تأكيد القسم أولاً، ثم حدّد موعد المناقشة');
       // checked when the order is entered or changed: an order typed in step 6 before the files existed stays, and its file can be filled in
       if (p.defense_order && p.defense_order !== (r.defense_order || '')) {
         var need = !after.dossier_date ? 'سجّل تاريخ استلام المحضر' : _ACT.committeeCheck(s, defense, [], 'مناقشة').errors.length ? 'سجّل لجنة المناقشة كاملة'
@@ -375,7 +423,15 @@ function createActions() {
     logLetter: function (db, a, ctx) {
       var s = _find(db, a.student_id), t = _type(db, a.letter_type), n = 0;
       // The letter linked to the language-evaluator step fills that step, so it waits for the research to open.
-      if (String(t.linked_step) === '4') { var rl = _rel(db, s.id), closed = _ACT.researchClosedReason(s, rl.courses, rl.exams); if (closed) throw new Error(closed); }
+      if (String(t.linked_step) === '4') {
+        var rl = _rel(db, s.id), closed = _ACT.researchClosedReason(s, rl.courses, rl.exams); if (closed) throw new Error(closed);
+        // it records the language step, so it follows the step order like a save on the student page
+        var r0 = db.research.filter(function (x) { return x.student_id === s.id; })[0] || {};
+        if (!r0.lang_delivery_date) {
+          if (s.thesis_lang === 'إنجليزية' && !r0.english_letter_no) throw new Error('يجب تسجيل كتاب الكتابة بالإنجليزية أولاً');
+          _stepOrder(s, r0, { lang_delivery_date: ctx.today }, ctx.today, true);   // (an older record may already hold the scientific date)
+        }
+      }
       db.letters.forEach(function (l) { n = Math.max(n, Number(String(l.id).replace(/\D/g, '')) || 0); });
       var id = 'L-' + (n + 1);
       db.letters.push({ id: id, student_id: s.id, letter_type: t.name, recipient: a.recipient || '', issued_at: ctx.stamp(), issued_by: ctx.user, letter_no: '',
@@ -385,8 +441,8 @@ function createActions() {
         if (rc) rc.uses = (Number(rc.uses) || 0) + 1; else db.recipients.push({ name: a.recipient, uses: 1 });
       }
       if (String(t.linked_step) === '4') {
-        var r = db.research.filter(function (x) { return x.student_id === s.id; })[0];
-        if (r && !r.lang_delivery_date) { r.lang_delivery_date = ctx.today; if (!r.lang_evaluator) r.lang_evaluator = a.recipient || ''; r.updated_at = ctx.stamp(); r.updated_by = ctx.user; _refresh(db, s, ctx); }
+        var r = _researchRow(db, s);
+        if (!r.lang_delivery_date) { r.lang_delivery_date = ctx.today; if (!r.lang_evaluator) r.lang_evaluator = a.recipient || ''; r.updated_at = ctx.stamp(); r.updated_by = ctx.user; _refresh(db, s, ctx); }
       }
       _audit(db, ctx, 'إصدار كتاب', s.id, t.name); return { id: id };
     },

@@ -101,7 +101,10 @@ var App = { boot: null, user: null, rows: null, db: null };
     });
   }
 
+  // A save re-draws the same page: it stays where the reader was. Only moving to another page starts at the top.
+  var lastHash = null;
   async function render() {
+    var same = location.hash === lastHash, keepY = window.scrollY; lastHash = location.hash;
     var h = (location.hash || '').slice(1), dash = h.indexOf('-'), route = dash > 0 ? h.slice(0, dash) : h, param = dash > 0 ? h.slice(dash + 1) : '';
     var s = Api.session(), app = document.getElementById('app');
     document.getElementById('modal-root').innerHTML = '';
@@ -119,7 +122,7 @@ var App = { boot: null, user: null, rows: null, db: null };
     var view = document.getElementById('view');
     try { await Views[route](view, decodeURIComponent(param)); }
     catch (e) { view.innerHTML = '<div class="panel"><p class="err">' + UI.esc(e.message) + '</p></div>'; }
-    window.scrollTo(0, 0);
+    window.scrollTo(0, same ? keepY : 0);
   }
   App.render = render;
   window.addEventListener('hashchange', render);

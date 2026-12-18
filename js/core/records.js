@@ -171,6 +171,27 @@ function defenseClashes(db, studentId, date, examinerIds) {
 }
 
 // The file's checklist, in Iman's order; the label is the first thing still missing (or held, once the day has come).
+// The defense file starts once the research steps before it are recorded (the dossier carries both evaluations).
+function defenseFileBlocked(student, r) {
+  r = r || {}; var miss = [];
+  if (!r.title || !r.supervisor) miss.push('العنوان والمشرف');
+  if (student.thesis_lang === 'إنجليزية' && !r.english_letter_no) miss.push('كتاب الكتابة بالإنجليزية');
+  if (!r.lang_delivery_date) miss.push('التسليم للمقيّم اللغوي');
+  if (student.degree !== 'دبلوم عالي' && !r.sci_delivery_date) miss.push('التسليم للمقيّم العلمي');
+  return miss.length ? 'يبدأ ملف المناقشة بعد تسجيل: ' + miss.join('، ') : '';
+}
+// What stops step n of the defense file (1 dossier … 6 order) while the step before it is missing; '' when it may be done.
+function defenseStepBlocked(n, student, r, committee) {
+  r = r || {}; committee = committee || [];
+  var defense = committee.filter(function (c) { return c.kind === 'مناقشة'; }), plag = committee.filter(function (c) { return c.kind === 'استلال'; });
+  var file = defenseFileBlocked(student, r); if (file) return file;
+  if (n >= 2 && !r.dossier_date) return 'سجّل استلام المحضر أولاً';
+  if (n >= 3 && committeeCheck(student, defense, [], 'مناقشة').errors.length) return 'سجّل لجنة المناقشة أولاً';
+  if (n >= 4 && !plag.length) return 'سجّل لجنة الاستلال أولاً';
+  if (n >= 5 && !r.confirmed_at) return 'أشّر تأكيد القسم أولاً';
+  if (n >= 6 && !(r.defense_date && r.defense_time)) return 'حدّد موعد المناقشة وساعتها أولاً';
+  return '';
+}
 function defenseStage(student, research, committee, todayIso) {
   var r = research || {}, defense = (committee || []).filter(function (c) { return c.kind === 'مناقشة'; }), plag = (committee || []).filter(function (c) { return c.kind === 'استلال'; });
   // the day has come (or a defense recorded long ago in step 6, with no file): it was held
@@ -187,4 +208,4 @@ function defenseStage(student, research, committee, todayIso) {
   return { key: 'issued', label: 'صدر الأمر', done: steps.length };
 }
 
-if (typeof module !== 'undefined') module.exports = { DEFENSE_ROLES, USUAL_DEFENSE_MEMBERS, DEFENSE_HALL, examinerKey, committeeCheck, defenseClashes, defenseStage, settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, DEFAULT_PIN, pinProblem, pendingFailDecision, pendingDecisionKind, examAttemptsLeft, COURSE_FAIL_REASON, EXAM_FAIL_REASON, MAX_EXAM_ATTEMPTS, continuityReturnsLeft, MAX_CONTINUITY_RETURNS, gradeRule, parseGrade, finalGrade };
+if (typeof module !== 'undefined') module.exports = { defenseFileBlocked, defenseStepBlocked, DEFENSE_ROLES, USUAL_DEFENSE_MEMBERS, DEFENSE_HALL, examinerKey, committeeCheck, defenseClashes, defenseStage, settingsFromRows, recompute, nextCourseAttempt, applyEvent, POSTPONE_MONTHS, listsToRows, listsFromRows, DEFAULT_PIN, pinProblem, pendingFailDecision, pendingDecisionKind, examAttemptsLeft, COURSE_FAIL_REASON, EXAM_FAIL_REASON, MAX_EXAM_ATTEMPTS, continuityReturnsLeft, MAX_CONTINUITY_RETURNS, gradeRule, parseGrade, finalGrade };

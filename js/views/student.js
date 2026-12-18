@@ -19,7 +19,7 @@ Views.student = async function (el, id) {
   var d = await Api.call('getStudent', { id: id }), s = d.student, t = d.timeline, R = d.research || {}, today = App.today();
   var T = function (k) { return App.title('students', k); }, TR = function (k) { return App.title('research', k); };
   var val = function (k, v) { return v ? (DATE_FIELDS.test(k) ? UI.fmt(v) : UI.esc(v)) : '<span class="muted">—</span>'; };
-  var rules = researchStepRules(s, R), phd = s.degree === 'دكتوراه';
+  var rules = researchStepRules(s, R, today), phd = s.degree === 'دكتوراه';
   // Research steps open only after the courses (and the comprehensive exam for a PhD), from the records.
   var closed = researchClosedReason(s, d.courses, d.exams);
   var inCourses = ['مرحلة الكورسات', 'عائد بالاستمرارية'].indexOf(s.status) >= 0;
@@ -91,23 +91,26 @@ Views.student = async function (el, id) {
 
     '<section class="panel sec"><h2>مرحلة البحث</h2>' + (closed ? '<p class="muted research-closed">' + closed + '.</p>' : '') +
     '<ol class="steps">' + visible.map(function (st, i) {
-      var cls = done(st) ? 'done' : (!closed && st === next ? 'next' : ''), blocked = !closed && st[0] === 4 && rules.blockedStep4Reason && !done(st);
+      // a step waiting for the one before it shows why (the server refuses the same)
+      var why = rules.blocked[st[0]], cls = done(st) ? 'done' : (!closed && st === next ? 'next' : ''), blocked = !closed && !!why && !done(st);
       if (blocked) cls = 'blocked';
       return '<li class="' + cls + '"><span class="dot">' + (done(st) ? '✓' : i + 1) + '</span><div><div class="row" style="justify-content:space-between"><b>' + st[1] + '</b>' +
-        (closed ? '' : '<span class="row" style="gap:8px">' + (st[0] === 6 ? '<a class="btn sm" href="#dfile-' + UI.esc(s.id) + '">ملف المناقشة</a>' : '') +
-          '<button class="btn sm" data-step="' + st[0] + '"' + (blocked ? ' disabled title="' + UI.esc(rules.blockedStep4Reason) + '"' : '') + '>' + (done(st) ? 'تعديل' : 'تسجيل') + '</button></span>') + '</div>' +
+        // the order and the defense are recorded in the defense file only (dossier, committees, confirmation, date, order)
+        (closed ? '' : st[0] === 6 ? '<a class="btn sm" id="b-dfile" href="#dfile-' + UI.esc(s.id) + '">' + Icon('file', 16) + 'ملف المناقشة</a>' :
+          '<button class="btn sm" data-step="' + st[0] + '"' + (blocked ? ' disabled title="' + UI.esc(why) + '"' : '') + '>' + (done(st) ? 'تعديل' : 'تسجيل') + '</button>') + '</div>' +
         // the defense committee, from the defense file
         (st[0] === 6 && (App.db.committee || []).some(function (c) { return c.student_id === s.id && c.kind === 'مناقشة'; }) ? '<p class="muted" style="font-size:13.5px;margin:6px 0 0">لجنة المناقشة: ' +
           (App.db.committee || []).filter(function (c) { return c.student_id === s.id && c.kind === 'مناقشة'; }).sort(function (a, b) { return a.ord - b.ord; })
             .map(function (c) { return UI.esc(Def.exName(Def.examiner(c.examiner_id))) + ' (' + UI.esc(c.role) + ')'; }).join('، ') + '</p>' : '') +
-        (blocked ? '<p class="err" style="margin:4px 0">' + UI.esc(rules.blockedStep4Reason) + '</p>' : '') +
+        (blocked ? '<p class="muted" style="margin:4px 0;font-size:13.5px">' + UI.esc(why) + '</p>' : '') +
+        (st[0] === 6 && !closed && !done(st) ? '<p class="muted" style="margin:4px 0;font-size:13.5px">' + UI.esc(defenseFileBlocked(s, R) || 'يُكمل في ملف المناقشة: المحضر، واللجنتان، وتأكيد القسم، والموعد، والأمر الإداري.') + '</p>' : '') +
         (st[2].some(function (k) { return R[k]; }) ? '<div class="kv" style="margin-top:6px">' + st[2].filter(function (k) { return R[k]; }).map(function (k) {
           return '<div><span>' + TR(k) + '</span>' + val(k, R[k]) + '</div>'; }).join('') + '</div>' : '') +
         (st[0] === 6 && R.defense_date && t.currentEnd && R.defense_date > t.currentEnd ? '<p class="err" style="margin:4px 0">موعد المناقشة بعد انتهاء المدة — يحتاج تمديداً</p>' : '') +
         '</div></li>'; }).join('') + '</ol></section>' +
 
     // Grades after the defense: the courses average and the defense grade give the final grade by the unit's formula.
-    (R.defense_date ? '<section class="panel sec grades"><div class="panel-h"><h2>الدرجات والمعدل النهائي</h2>' +
+    (R.defense_date && R.defense_date <= today ? '<section class="panel sec grades"><div class="panel-h"><h2>الدرجات والمعدل النهائي</h2>' +
       '<button class="btn sm" id="b-grades">' + Icon(R.courses_avg || R.defense_grade ? 'edit' : 'plus', 16) + (R.courses_avg || R.defense_grade ? 'تعديل الدرجات' : 'إدخال الدرجات') + '</button></div>' +
       '<div class="info">' + box('معدل الكورسات', R.courses_avg ? '<span class="num">' + UI.esc(R.courses_avg) + '</span>' : '<span class="muted">—</span>') +
       box(phd ? 'درجة مناقشة الأطروحة' : 'درجة مناقشة الرسالة', R.defense_grade ? '<span class="num">' + UI.esc(R.defense_grade) + '</span>' : '<span class="muted">—</span>') +
@@ -268,7 +271,7 @@ Views.student = async function (el, id) {
     b.onclick = function () {
       var st = STEPS.filter(function (x) { return x[0] === +b.dataset.step; })[0];
       UI.modal('الخطوة: ' + st[1], '<div class="form">' + st[2].map(function (k) { return field(k, 'research', R[k], k === 'sci_grade' ? 'text' : undefined); }).join('') + '</div>' +
-        (st[0] === 6 ? '<p class="muted" style="font-size:13.5px;margin:0">الأمر الإداري يصدر عادة قبل المناقشة بـ 20–30 يوماً.</p>' : ''),
+        '',
         [{ label: 'حفظ', cls: 'pri', onClick: async function (f) {
           var x = UI.formData(f), patch = {};
           st[2].forEach(function (k) { if ((x[k] || '') !== (R[k] || '')) patch[k] = x[k]; });

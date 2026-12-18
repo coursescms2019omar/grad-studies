@@ -12,7 +12,7 @@ var Api = (function () {
   var INSTANT = { updateStudent: 'تعديل البيانات', saveCourses: 'نتائج الكورسات', saveExam: 'الامتحان الشامل', saveResearch: 'مرحلة البحث',
     addExtension: 'التمديد', addEvent: 'تغيير الحالة', logLetter: 'تسجيل الكتاب', setLetterNo: 'رقم الكتاب', updateLetterType: 'إعدادات الكتاب',
     setTemplateTags: 'حقول القوالب', createStudent: 'إضافة الطالب', setSetting: 'الإعدادات',
-    saveCommittee: 'لجنة المناقشة', saveDefense: 'ملف المناقشة' };
+    saveCommittee: 'لجنة المناقشة', saveDefense: 'ملف المناقشة', saveExaminer: 'قاعدة الأساتذة', deleteExaminer: 'حذف الأستاذ', importExaminers: 'استيراد الأساتذة' };
   function session() { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null') || mem; } catch (e) { return mem; } }
   function setSession(s) { mem = s || null; try { if (s) sessionStorage.setItem(KEY, JSON.stringify(s)); else sessionStorage.removeItem(KEY); } catch (e) {} }
   function b64ToBuf(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
@@ -53,7 +53,15 @@ var Api = (function () {
     if (typeof skipIds === 'function') skipIds = skipIds();
     if (fresh && window.App && App.db) {
       var keep = fresh.students && skipIds ? Object.assign({}, fresh, { students: fresh.students.filter(function (f) { return !skipIds[f.id]; }) }) : fresh;
-      App.saves = (App.saves || 0) + 1; applyFresh(App.db, keep); App.rows = null; App.boot = App.computeBoot();
+      // examiners added or edited by saves still waiting here stay as this browser has them (the answer predates them)
+      var waitEx = typeof skipIds === 'object' && skipIds ? pendingExaminers() : {}, localEx = App.db.examiners || [];
+      App.saves = (App.saves || 0) + 1; applyFresh(App.db, keep);
+      if (keep.config && keep.config.examiners && Object.keys(waitEx).length) localEx.forEach(function (e) {
+        if (!waitEx[e.id]) return;
+        var i = App.db.examiners.map(function (x) { return x.id; }).indexOf(e.id);
+        if (i >= 0) App.db.examiners[i] = e; else App.db.examiners.push(e);
+      });
+      App.rows = null; App.boot = App.computeBoot();
     }
     return { data: out.data, fresh: fresh };
   }
@@ -81,6 +89,14 @@ var Api = (function () {
     App.rows = null; App.boot = App.computeBoot();
     queue.push(w); notify(); run();
     return Promise.resolve(clone(result));
+  }
+  function pendingExaminers() {
+    var ids = {};
+    queue.slice(1).forEach(function (q) {
+      if (q.action === 'saveExaminer') ids[q.data.id || q.data.new_id] = 1;
+      if (q.action === 'importExaminers') (q.data.rows || []).forEach(function (r) { ids[r.new_id] = 1; });
+    });
+    return ids;
   }
   // A save queued before an earlier one was answered still carries this browser's stamps and new-student numbers.
   function remap(w) {
