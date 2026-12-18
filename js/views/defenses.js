@@ -371,11 +371,19 @@ Views.dfile = async function (el, id) {
       '<div class="form"><label class="f">تاريخ المناقشة<input type="date" name="defense_date" value="' + UI.esc(r.defense_date || '') + '"></label>' +
       '<label class="f">الساعة<input type="time" name="defense_time" value="' + UI.esc(r.defense_time || '09:00') + '"></label>' +
       '<label class="f" style="grid-column:1/-1">القاعة<input name="defense_hall" value="' + UI.esc(r.defense_hall || DEFENSE_HALL) + '"></label></div><div id="df-clash" aria-live="polite"></div>',
-      [{ label: 'حفظ', cls: 'pri', onClick: function (f) { if (clashes.length) { f.querySelector('[name=defense_date]').focus(); return false; } return save(f, false); } },
+      [{ label: 'حفظ', cls: 'pri', onClick: function (f) { if (clashes.length || holiday) { f.querySelector('[name=defense_date]').focus(); return false; } return save(f, false); } },
         { label: 'حفظ رغم التعارض', cls: 'danger', onClick: function (f) { return save(f, true); } }, { label: 'إلغاء' }]);
-    var clashes = [], main = form.querySelector('button.pri'), force = form.querySelector('button.danger');
+    var clashes = [], holiday = false, main = form.querySelector('button.pri'), force = form.querySelector('button.danger');
     var check = function () {
       var d = form.querySelector('[name=defense_date]').value, box = form.querySelector('#df-clash');
+      // Friday and Saturday are holidays: no defense, not even «رغم التعارض»
+      holiday = !!d && [5, 6].indexOf(new Date(d + 'T12:00:00Z').getUTCDay()) >= 0;
+      if (holiday) {
+        var near = Def.freeDays(id, d, ids, 2);
+        box.innerHTML = '<div class="df-alert" role="alert"><div><b>' + Def.dayName(d) + ' عطلة</b>: تُعقد المناقشات من الأحد إلى الخميس.' +
+          (near.length ? '<div class="df-free">أقرب الأيام الخالية: ' + near.map(function (x) { return Def.dayName(x) + ' ' + UI.fmt(x); }).join('، ') + '</div>' : '') + '</div></div>';
+        main.textContent = 'اختيار يوم آخر'; force.hidden = true; clashes = []; return;
+      }
       clashes = d ? defenseClashes(App.db, id, d, ids) : [];
       if (!clashes.length) { box.innerHTML = ''; main.textContent = 'حفظ'; force.hidden = true; return; }
       var free = Def.freeDays(id, d, ids, 2);
@@ -432,22 +440,21 @@ Views.dfiles = async function (el) {
 
 // ---------- The defense calendar ----------
 Views.dcal = async function (el) {
-  // Defenses are held Sunday to Thursday: the calendar has those five columns only, and the month fits the screen.
+  // The month in seven columns, Sunday first. Friday and Saturday are shown so the week reads as it is, as holidays:
+  // no defense can be set on them. The month fills the space on the screen, without scrolling.
   var today = App.today(), S = DcalState;
   if (!S.ym) S.ym = today.slice(0, 7);
   var y = +S.ym.slice(0, 4), m = +S.ym.slice(5, 7), first = S.ym + '-01';
-  var start = Def.addDays(first, -new Date(first + 'T12:00:00Z').getUTCDay());
-  var last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  var last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), lead = new Date(first + 'T12:00:00Z').getUTCDay();
   var MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
   var cls = { 'ماجستير': '', 'دكتوراه': 'phd', 'دبلوم عالي': 'dip' };
-  var weeks = [];
-  for (var w = start; w <= last; w = Def.addDays(w, 7)) {
-    var wk = [0, 1, 2, 3, 4].map(function (i) { return Def.addDays(w, i); });
-    if (wk.some(function (x) { return x.slice(0, 7) === S.ym; })) weeks.push(wk);   // a week whose working days are all in another month is left out
+  var holiday = function (x) { var wd = new Date(x + 'T12:00:00Z').getUTCDay(); return wd === 5 || wd === 6; };
+  var days = [], monthDays = [], count = 0, clashDays = 0;
+  for (var d = first; d <= last; d = Def.addDays(d, 1)) {
+    days.push(d); var L = Def.onDay(d);
+    if (L.length) { monthDays.push(d); count += L.length; if (d >= today && Def.dayClashes(L).length) clashDays++; }
   }
-  var monthDays = [];
-  for (var d = first; d <= last; d = Def.addDays(d, 1)) if (Def.onDay(d).length) monthDays.push(d);
-  var work = function (x) { var wd = new Date(x + 'T12:00:00Z').getUTCDay(); return wd < 5; };
+  var weeks = Math.ceil((lead + days.length) / 7);
   if (!S.sel || S.sel.slice(0, 7) !== S.ym) S.sel = today.slice(0, 7) === S.ym ? (monthDays.filter(function (x) { return x >= today; })[0] || today) : (monthDays[0] || first);
   var chip = function (s) {
     var r = Def.research(s.id);
@@ -455,13 +462,15 @@ Views.dcal = async function (el) {
       '<b>' + UI.esc(Def.shortName(s.name)) + '</b>' + (r.defense_time ? '<span class="num">' + UI.esc(r.defense_time.replace(/^0/, '')) + '</span>' : '') + '</span>';
   };
   var cell = function (d) {
-    var list = Def.onDay(d), clash = d >= today && Def.dayClashes(list).length;
+    var list = Def.onDay(d), clash = d >= today && Def.dayClashes(list).length, off = holiday(d);
     var c = ['df-day'];
-    if (d.slice(0, 7) !== S.ym) c.push('out'); if (d === today) c.push('is-today'); if (d === S.sel) c.push('sel');
+    if (off) c.push('off'); if (d === today) c.push('is-today'); if (d === S.sel) c.push('sel');
     if (list.length) c.push(clash ? 'clash' : d < today ? 'past' : 'has');
-    return '<div class="' + c.join(' ') + '" data-d="' + d + '" tabindex="0" role="button" title="' + Def.dayName(d) + ' ' + UI.fmt(d) + '">' +
-      '<div class="df-dn"><b class="num">' + (+d.slice(8)) + '</b>' + (clash ? '<span class="df-ctag">تعارض</span>' : list.length ? '<span class="df-cnt">' + list.length + '</span>' : '') + '</div>' +
-      '<div class="df-chipbox">' + list.map(chip).join('') + '</div></div>';
+    return '<div class="' + c.join(' ') + '" data-d="' + d + '" tabindex="0" role="button" title="' + Def.dayName(d) + ' ' + UI.fmt(d) + (off ? ' — عطلة' : '') + '">' +
+      '<div class="df-dn"><b class="num">' + (+d.slice(8)) + '</b>' + (list.length ? '<span class="df-cnt num" title="' + list.length + ' ' + (list.length > 2 && list.length < 11 ? 'مناقشات' : list.length === 2 ? 'مناقشتان' : 'مناقشة') + '">' + list.length + '</span>' : '') + '</div>' +
+      '<div class="df-chipbox">' + list.map(chip).join('') + '</div>' +
+      // badges at the foot of the tile, as on the attendance calendar
+      (clash || (off && !list.length) ? '<div class="df-foot">' + (clash ? '<span class="df-ctag">تعارض</span>' : '<span class="df-hol">عطلة</span>') + '</div>' : '') + '</div>';
   };
   var card = function (s) {
     var r = Def.research(s.id), st = Def.stage(s), c = Def.committee(s.id, 'مناقشة');
@@ -471,42 +480,48 @@ Views.dcal = async function (el) {
       '<div style="margin-top:10px"><a class="btn sm" href="#dfile-' + UI.esc(s.id) + '">فتح الملف</a></div></div>';
   };
   var selList = Def.onDay(S.sel), selClash = S.sel >= today ? Def.dayClashes(selList) : [];
-  var agenda = monthDays.map(function (d) { var L = Def.onDay(d); return '<div class="df-ag ' + (d >= today && Def.dayClashes(L).length ? 'clash' : d < today ? 'past' : 'has') + '"><h3>' + Def.dayName(d) + ' ' + UI.fmt(d) + '</h3>' + Def.onDay(d).map(function (s) { return '<a href="#dfile-' + UI.esc(s.id) + '" class="df-aglink">' + chip(s) + '</a>'; }).join('') + '</div>'; }).join('');
-  var offDay = monthDays.filter(function (x) { return !work(x); });   // a defense saved on a Friday or Saturday (old records) is still listed
-  el.innerHTML = '<div class="df-head"><h1>رزنامة المناقشات</h1><div class="df-nav"><button class="btn sm" id="dc-prev">الشهر السابق</button><b>' + MONTHS[m - 1] + ' <span class="num">' + y + '</span></b>' +
-    '<button class="btn sm" id="dc-next">الشهر التالي</button><button class="btn ghost sm" id="dc-today">اليوم</button></div></div>' +
-    '<div class="df-wrap"><div class="df-main"><div class="df-cal" style="--weeks:' + weeks.length + '"><div class="wk wh">' + Def.DAYS.slice(0, 5).map(function (x) { return '<div>' + x + '</div>'; }).join('') + '</div>' +
-      weeks.map(function (wk) { return '<div class="wk">' + wk.map(cell).join('') + '</div>'; }).join('') + '</div>' +
+  var agenda = monthDays.map(function (d) { var L = Def.onDay(d); return '<div class="df-ag ' + (d >= today && Def.dayClashes(L).length ? 'clash' : d < today ? 'past' : 'has') + '"><h3>' + Def.dayName(d) + ' ' + UI.fmt(d) + '</h3>' + L.map(function (s) { return '<a href="#dfile-' + UI.esc(s.id) + '" class="df-aglink">' + chip(s) + '</a>'; }).join('') + '</div>'; }).join('');
+  var blanks = function (n) { var h = ''; for (var i = 0; i < n; i++) h += '<div class="df-blank" aria-hidden="true"></div>'; return h; };
+  var sub = (count ? count + (count > 2 && count < 11 ? ' مناقشات' : count === 2 ? ' مناقشتان' : count === 1 ? ' مناقشة' : ' مناقشة') + ' في هذا الشهر' : 'لا مناقشات في هذا الشهر') +
+    (clashDays ? ' · ' + (clashDays === 1 ? 'يوم واحد فيه تعارض' : clashDays + ' أيام فيها تعارض') : '') + ' · المناقشات من الأحد إلى الخميس';
+  el.innerHTML = '<div class="df-calhead"><div class="df-month"><button class="df-arrow" id="dc-prev" aria-label="الشهر السابق" title="الشهر السابق">' + Icon('chevr', 20) + '</button>' +
+      '<div><h1>' + MONTHS[m - 1] + ' <span class="num">' + y + '</span></h1><p>' + UI.esc(sub) + '</p></div>' +
+      '<button class="df-arrow" id="dc-next" aria-label="الشهر التالي" title="الشهر التالي">' + Icon('chevl', 20) + '</button></div>' +
+      '<button class="btn sm" id="dc-today">' + Icon('calendar', 16) + 'اليوم</button></div>' +
+    '<div class="df-wrap"><div class="df-main"><div class="df-cal" style="--weeks:' + weeks + '">' +
+      '<div class="df-wh">' + Def.DAYS.map(function (x, i) { return '<div class="' + (i >= 5 ? 'off' : '') + '">' + x + '</div>'; }).join('') + '</div>' +
+      '<div class="df-grid">' + blanks(lead) + days.map(cell).join('') + blanks(weeks * 7 - lead - days.length) + '</div></div>' +
       '<div class="df-agenda">' + (agenda || '<p class="muted">لا مناقشات في هذا الشهر</p>') + '</div>' +
-      (offDay.length ? '<p class="err" style="margin:8px 0 0">مناقشة مسجّلة في يوم عطلة: ' + offDay.map(function (x) { return Def.dayName(x) + ' ' + UI.fmt(x); }).join('، ') + '</p>' : '') +
-      '<div class="df-legend"><span><i class="lg-has"></i>يوم فيه مناقشات</span><span><i class="lg-clash"></i>تعارض</span><span><i class="lg-past"></i>نوقشت</span>' +
-      '<span><i style="background:var(--pri)"></i>ماجستير</span><span><i style="background:var(--teal-ink)"></i>دكتوراه</span><span><i style="background:var(--warn-fill)"></i>دبلوم عالٍ</span>' +
-      '<span><i style="border:1.5px dashed var(--ink-2);background:#fff"></i>لم يصدر أمرها بعد</span></div></div>' +
+      '<div class="df-legend"><span><i class="lg-has"></i>يوم فيه مناقشات (الرقم: عددها)</span><span><i class="lg-clash"></i>تعارض</span><span><i class="lg-past"></i>نوقشت</span><span><i class="lg-off"></i>عطلة</span>' +
+      '<span><i class="lg-dot"></i>ماجستير</span><span><i class="lg-dot phd"></i>دكتوراه</span><span><i class="lg-dot dip"></i>دبلوم عالٍ</span>' +
+      '<span><i class="lg-dot ring"></i>لم يصدر أمرها بعد</span></div></div>' +
     '<aside class="df-side" aria-live="polite"><h2>' + Def.dayName(S.sel) + ' ' + UI.fmt(S.sel) + '</h2>' +
       (selClash.length ? '<div class="df-alert" role="alert">تعارض: ' + selClash.map(UI.esc).join('؛ ') + '</div>' : '') +
-      (selList.length ? selList.map(card).join('') : '<p class="muted">لا مناقشات في هذا اليوم.</p>') + '</aside></div>';
-  var go = function (delta) { var d = new Date(Date.UTC(y, m - 1 + delta, 1)); S.ym = d.toISOString().slice(0, 7); S.sel = ''; Views.dcal(el); };
+      (selList.length ? selList.map(card).join('') : '<p class="muted">' + (holiday(S.sel) ? 'عطلة: لا تُعقد فيها مناقشات.' : 'لا مناقشات في هذا اليوم.') + '</p>') + '</aside></div>';
+  var go = function (delta) { var dd = new Date(Date.UTC(y, m - 1 + delta, 1)); S.ym = dd.toISOString().slice(0, 7); S.sel = ''; Views.dcal(el); };
   el.querySelector('#dc-prev').onclick = function () { go(-1); };
   el.querySelector('#dc-next').onclick = function () { go(1); };
   el.querySelector('#dc-today').onclick = function () { S.ym = today.slice(0, 7); S.sel = today; Views.dcal(el); };
+  var cal = el.querySelector('.df-cal');
   var pick = function (e) {
     var day = e.target.closest('.df-day'); if (!day) return;
     if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
-    e.preventDefault(); S.sel = day.dataset.d; if (S.sel.slice(0, 7) !== S.ym) S.ym = S.sel.slice(0, 7); Views.dcal(el);
+    e.preventDefault(); S.sel = day.dataset.d; Views.dcal(el);
   };
-  var cal = el.querySelector('.df-cal');
   cal.addEventListener('click', pick); cal.addEventListener('keydown', pick);
   // The month fills the space left on the screen, so the page does not scroll; a busy day shows «+N» for the rest.
   var fit = function () {
     if (!document.body.contains(cal)) return window.removeEventListener('resize', onResize);
     if (getComputedStyle(cal).display === 'none') return;
-    var legend = el.querySelector('.df-legend'), below = legend.offsetHeight + 10 + (el.querySelector('.df-main > .err') || { offsetHeight: 0 }).offsetHeight;
-    var avail = window.innerHeight - cal.getBoundingClientRect().top - below - 24, head = cal.querySelector('.wh').offsetHeight;
-    var rowh = Math.max(84, Math.floor((avail - head - 4) / weeks.length));
+    var legend = el.querySelector('.df-legend'), grid = cal.querySelector('.df-grid'), cs = getComputedStyle(cal), gs = getComputedStyle(grid);
+    var pad = parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth), gap = parseFloat(gs.rowGap) || 0;
+    var avail = window.innerHeight - grid.getBoundingClientRect().top - window.scrollY * 0 - pad - legend.offsetHeight - 10 - 26;
+    var rowh = Math.max(58, Math.floor((avail - gap * (weeks - 1)) / weeks));
     cal.style.setProperty('--rowh', rowh + 'px');
-    el.querySelector('.df-side').style.maxHeight = (head + rowh * weeks.length + 4 + below) + 'px';
+    el.querySelector('.df-side').style.maxHeight = (cal.offsetHeight + 10 + legend.offsetHeight) + 'px';
     cal.querySelectorAll('.df-chipbox').forEach(function (box) {
       var chips = [].slice.call(box.children), more = box.querySelector('.df-more'); if (more) more.remove();
+      chips = chips.filter(function (c) { return !c.classList.contains('df-more'); });
       chips.forEach(function (c) { c.hidden = false; });
       var hidden = 0;
       while (box.scrollHeight > box.clientHeight + 1 && chips.length - hidden > 0) { chips[chips.length - 1 - hidden].hidden = true; hidden++; }

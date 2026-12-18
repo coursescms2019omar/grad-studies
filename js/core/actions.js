@@ -378,6 +378,9 @@ function createActions() {
       after = Object.assign({}, r, p);
       if ('defense_date' in p && p.defense_date !== (r.defense_date || '') && (r.courses_avg || r.defense_grade))
         throw new Error('لا يُغيَّر موعد المناقشة والدرجات مسجّلة: احذف الدرجات أولاً');
+      // defenses are held Sunday to Thursday: Friday and Saturday are holidays (even with «حفظ رغم التعارض»)
+      if ('defense_date' in p && p.defense_date && p.defense_date !== (r.defense_date || '') && [5, 6].indexOf(new Date(p.defense_date + 'T12:00:00Z').getUTCDay()) >= 0)
+        throw new Error('لا تُحدَّد مناقشة يوم الجمعة أو السبت: اختر يوماً من الأحد إلى الخميس');
       var dateSet = ['defense_date', 'defense_time'].some(function (k) { return k in p && p[k] && p[k] !== (r[k] || ''); });
       if (dateSet && !after.confirmed_at) throw new Error('أشّر تأكيد القسم أولاً، ثم حدّد موعد المناقشة');
       // checked when the order is entered or changed: an order typed in step 6 before the files existed stays, and its file can be filled in
